@@ -43,7 +43,8 @@ class Program
             }catch(Exception e){Interlocked.Increment(ref captureErrors);error=e.Message;Status();Thread.Sleep(100);}
         }
     }
-    static void Status(){try{File.WriteAllText(StatusPath,JsonSerializer.Serialize(new{pid=getpid(),uid=geteuid(),running,connected,sent,accepted,changedFrames,captureMs,encodeMs,smoothingMs,transport,udpDropped,captureErrors,captureFramePeriodMs=captureFramePeriod,timing=new{captureIntervals=captureIntervals.Snapshot(),captureDurations=captureDurations.Snapshot(),outputIntervals=outputIntervals.Snapshot(),udpDurations=udpDurations.Snapshot(),sourceAges=sourceAges.Snapshot(),gc0=GC.CollectionCount(0),gc1=GC.CollectionCount(1),gc2=GC.CollectionCount(2)},tcpNoDelay,tcpQuickAck,networkBacklogBytes=NetworkBacklog(),tcpInfo=TcpInfo(),ackMs,pendingFrames=pending.Count,lastCaptureUtc=new DateTime(Interlocked.Read(ref lastCaptureTicks),DateTimeKind.Utc),reconnects,captureMode=capture==null?0:capture.Mode,requestedWidth=capture==null?0:capture.RequestedWidth,requestedHeight=capture==null?0:capture.RequestedHeight,width=capture==null?0:capture.Width,height=capture==null?0:capture.Height,lumaVariance=capture==null?0:capture.LumaVariance,chromaVariance=capture==null?0:capture.ChromaVariance,lastResponse,error,transportError,utc=DateTime.UtcNow}));}catch{}}
+    static readonly object statusGate=new object();
+    static void Status(){lock(statusGate){try{File.WriteAllText(StatusPath+".new",JsonSerializer.Serialize(new{pid=getpid(),uid=geteuid(),running,connected,sent,accepted,changedFrames,captureMs,encodeMs,smoothingMs,transport,udpDropped,captureErrors,captureFramePeriodMs=captureFramePeriod,timing=new{captureIntervals=captureIntervals.Snapshot(),captureDurations=captureDurations.Snapshot(),outputIntervals=outputIntervals.Snapshot(),udpDurations=udpDurations.Snapshot(),sourceAges=sourceAges.Snapshot(),gc0=GC.CollectionCount(0),gc1=GC.CollectionCount(1),gc2=GC.CollectionCount(2)},tcpNoDelay,tcpQuickAck,networkBacklogBytes=NetworkBacklog(),tcpInfo=TcpInfo(),ackMs,pendingFrames=pending.Count,lastCaptureUtc=new DateTime(Interlocked.Read(ref lastCaptureTicks),DateTimeKind.Utc),reconnects,captureMode=capture==null?0:capture.Mode,requestedWidth=capture==null?0:capture.RequestedWidth,requestedHeight=capture==null?0:capture.RequestedHeight,width=capture==null?0:capture.Width,height=capture==null?0:capture.Height,lumaVariance=capture==null?0:capture.LumaVariance,chromaVariance=capture==null?0:capture.ChromaVariance,lastResponse,error,transportError,utc=DateTime.UtcNow}));File.Move(StatusPath+".new",StatusPath,true);}catch{}}}
     static async Task Receive(ClientWebSocket socket,CancellationToken token)
     {
         var buffer=new byte[65536];try{
@@ -137,7 +138,7 @@ class Program
                             if(max>=0&&sent>=max)await Task.Delay(300);
                         }
                         catch(InvalidDataException){throw;}
-                        catch(Exception e){transportError=e.ToString();if(++connectFailures>=8)throw new IOException("HyperHDR unreachable after 8 attempts",e);}
+                        catch(Exception e){transportError=e.ToString();connectFailures++;}
                         finally{connected=false;cts.Cancel();socket.Abort();if(receiver!=null)try{await receiver;}catch{}Status();}
                     }
                     if((max<0||sent<max)&&!File.Exists(StopPath)){reconnects++;Status();await Task.Delay(1000);}
