@@ -2,7 +2,7 @@
 
 Der SDR-Pfad mittelt das native YUV-Bild auf 64 × 36, wandelt es mit begrenztem BT.709-Pegelbereich in RGB um und überträgt ein verlustfreies PNG über die JSON-API. Dieser HyperHDR-Eingang durchläuft keine HDR-LUT. Höhere Auflösung allein korrigiert deshalb ein zu dunkles HDR-Bild nicht.
 
-Der neue HDR-Pfad lässt die native Aufnahmeanforderung unverändert bei 960 × 540 / VideoPost / 20 FPS. Er tastet das gesamte tatsächlich zurückgelieferte NV12-Bild auf 256 × 144 ab und überträgt die Y- und UV-Ebenen ohne vorherige RGB-Begrenzung an HyperHDRs FlatBuffers-Eingang, Port 19400, Priorität 99. Farbumwandlung, das gewählte HLG-Profil und LED-Berechnung erfolgen auf dem Server. Die HLG-Variante wurde anhand eines pausierten HDR-Bildes visuell ausgewählt; die native TV-Abfrage bestätigt inzwischen HDR/SDR, aber keine konkrete PQ-/HLG-EOTF. Neue Aufnahmen ersetzen die vorherigen; der Sender baut keine Bildwarteschlange auf. Aufnahme und Übertragung laufen weiterhin getrennt. Die HDR-Ausgabe sendet nur neue Aufnahmen, statt sie auf 50 Hz zu duplizieren.
+Der neue HDR-Pfad lässt die native Aufnahmeanforderung unverändert bei 960 × 540 / VideoPost / 20 FPS. Er tastet das gesamte tatsächlich zurückgelieferte NV12-Bild auf 256 × 144 ab und überträgt die Y- und UV-Ebenen ohne vorherige RGB-Begrenzung an HyperHDRs FlatBuffers-Eingang, Port 19400, Priorität 99. Farbumwandlung, das gewählte HLG-Profil und LED-Berechnung erfolgen auf dem Server. Das bestehende empirische Profil verwendet eine HLG-förmige Kurve aus dem früheren Fotoabgleich. Das ist keine bestätigte EOTF der aufgenommenen Daten. Die native TV-Abfrage bestätigt inzwischen zusätzlich das Quellformat SDR, PQ oder HLG. Neue Aufnahmen ersetzen die vorherigen; der Sender baut keine Bildwarteschlange auf. Aufnahme und Übertragung laufen weiterhin getrennt. Die HDR-Ausgabe sendet nur neue Aufnahmen, statt sie auf 50 Hz zu duplizieren.
 
 ## Einrichten
 
@@ -42,8 +42,34 @@ Der vorhandene Autostart-Monitor übernimmt bestätigte Wechsel. Im Automatikbet
 
 Diagnose: `python3 tools/tv.py status` enthält `hdrAutomatic`, `hdrEnabled` und `hdrDetection` mit Quelle, Rückgabecode, Rohstatus, bestätigtem Modus, Messzeit und Fehlertext. Für eine einzelne native Abfrage kann über den vorhandenen SDK-Endpunkt `/usr/bin/dotnet /home/owner/share/tmp/sdk_tools/HyperTizenRunner.dll hdr-probe` ausgeführt werden. Der Host-Test `make test-hdr-auto` prüft Stabilisierung, Ausreißer, Ausfälle und Rückkehr zu SDR; die Helper-Tests prüfen automatische Wechsel, veraltete Daten, manuelle Übersteuerung und erhaltenen Einschaltwunsch.
 
-Die Funktion ist eine interne Samsung-Schnittstelle und wird hier nur für das tatsächlich geprüfte Gerät behauptet. Die öffentlichen `AVInfo.isHdrTvSupport()`-Angaben beschreiben lediglich die HDR-Fähigkeit des TV. Ein boolescher HDR-Status unterscheidet außerdem nicht zwischen PQ und HLG und macht aus dem empirischen HDR-Farbprofil keine allgemeine Farbkalibrierung.
+Die Funktion ist eine interne Samsung-Schnittstelle und wird hier nur für das tatsächlich geprüfte Gerät behauptet. Die öffentlichen `AVInfo.isHdrTvSupport()`-Angaben beschreiben lediglich die HDR-Fähigkeit des TV. Der boolesche HDR-Status allein unterscheidet nicht zwischen PQ und HLG; die nachfolgend beschriebene zusätzliche Formatabfrage liefert diese Unterscheidung. Auch sie ersetzt keine Kalibrierung des bereits verarbeiteten Aufnahmebildes.
 
 Beim Farbtest wurden zwei unterschiedliche SDR-Ausgangswerte `[222,48,0]` und `[255,91,0]` durch das eingeschaltete empirische HDR-Profil beide zu `[245,22,0]`. Mit deaktiviertem Profil bestätigte der Nutzer wieder unterscheidbare Stufen. SDR-Inhalte müssen deshalb die HDR-LUT umgehen. Die nachfolgende LED-Verarbeitung wurde separat auf Gamma 2,2, Helligkeitsverstärkung 1 und Sättigung 1 gesetzt; WLEDs Echtzeit-Gamma ist deaktiviert. Die digitale WLED-Peek-Ausgabe stimmte beim Transportvergleich bis auf Rundung von 1/255 mit den gesendeten Werten überein.
 
 Der Live-Test nach Installation bestätigte beide automatischen Richtungen ohne Betätigung eines HyperTizen-Schalters: zunächst HDR-Status 1 und `hyperhdr-nv12-hdr`, danach SDR-Status 0 und `hyperhdr-png`. Beide Male blieben `enabled` und `hdrAutomatic` wahr und HyperHDR bestätigte Bilder. Die privaten Statusprotokolle liegen unter `.private/backups/hdr-auto-hdr-live.json` und `.private/backups/hdr-auto-sdr-live.json`. Die aktuelle vollständige HyperHDR-Konfiguration wurde zusätzlich privat gesichert. Ein neuer vollständiger TV-Kaltstart wurde für diese Automatik-Erweiterung noch nicht angefordert.
+
+## Native Formaterkennung und kontrollierter Gegencheck
+
+Zusätzlich zur Statusfunktion wird jetzt `avoc_get_hdr_type(int*)` gelesen. Die Signatur wurde am TV-Binary geprüft. Die Abfrage gab mit eigenen, per FFprobe kontrollierten 10-Bit-HEVC-Dateien zurück:
+
+| Testdatei / Quellmetadaten | HDR-Status | HDR-Typ | Zuordnung |
+| --- | --- | --- | --- |
+| BT.709 / SDR | 0 | 0 | `sdr` |
+| BT.2020 / SMPTE ST 2084 | 1 | 1 | `pq` / HDR10-PQ |
+| BT.2020 / ARIB STD-B67 | 1 | 2 | `hlg` |
+
+Es werden nur diese unabhängig bestätigten Codes benannt. Andere Codes bleiben `unknown`; insbesondere wird damit noch keine eigene HDR10+-Validierung behauptet. Ein Fehler der Typabfrage beeinträchtigt die separat bestätigte HDR-/SDR-Abfrage nicht. Ein Formatwechsel muss in zwei aufeinanderfolgenden Abfragen stabil sein. Der Status enthält `typeSource`, `typeReturnCode`, `rawType`, `formatAvailable`, `confirmedFormat` und `formatError`. Die Oberfläche zeigt nun „HDR10/PQ“ beziehungsweise „HLG“. Ein reiner PQ↔HLG-Wechsel löst keinen unnötigen Capture-Neustart aus, solange beide den bestehenden HDR-Capturepfad verwenden.
+
+### Warum noch keine blinde PQ-/HLG-LUT-Umschaltung erfolgt
+
+Die Testclips enthalten identische digitale Graustufen. Der TV liefert im VideoPost-Capture trotzdem unterschiedliche, bereits veränderte Werte. Beim mittleren Testwert 128 (8-Bit-Entsprechung des 10-Bit-Testwerts) wurden beispielsweise 107 bei SDR, 82 bei PQ und 58 bei HLG gemessen. Die Aufnahme ist somit kein unveränderter Durchgriff auf die Quell-Codewerte. Diese Messung allein beschreibt noch nicht vollständig den Capture-Farbraum, dessen Pegelbereich oder dessen Ausgangskennlinie.
+
+Eine aus dem Quellformat berechnete PQ-/HLG-Decodertabelle würde diese bereits verarbeiteten Werte nochmals als Quellwerte interpretieren. Deshalb wird mit dieser Erweiterung die **Formatabfrage eingebaut**, aber die Bildumrechnung **nicht blind auf neue Quell-EOTFs umgestellt**. Das vorhandene HDR-Farbprofil bleibt ausdrücklich empirisch. Eine belastbare neue Tabelle braucht zusätzlich bekannte Farb- und Luminanzreferenzen für den tatsächlichen VideoPost-Ausgang. Die unterstützen HDR-Formate des TV allein liefern diese Information nicht.
+
+### Reproduzieren
+
+- `python3 tools/hdr_format_probe.py` führt eine einzelne native Status-/Formatabfrage über den vorhandenen TV-Dienst aus.
+- `python3 tools/hdr_test_clips.py` erzeugt die drei kontrollierten Testdateien unter `.local/hdr-format-test/clips/`. Benötigt werden FFmpeg/FFprobe mit libx265. Metadaten werden nach dem Encodieren geprüft. Die Clips dienen der Formatidentifikation und dem Vergleich digitaler Pegel, nicht als fertige Display-Kalibrierung.
+- `python3 tools/hdr_format_probe.py --test-clips` spielt die Clips auf dem TV ab und prüft sowohl die direkte Abfrage als auch die stabilisierte Erkennung im laufenden Dienst. **Dieser explizite Diagnoselauf ersetzt vorübergehend die HyperTizen-Oberfläche durch einen signierten AVPlay-Testplayer.** Der Starthelfer bleibt aktiv. Der Test benötigt die privaten Signaturen und die normale, gebaute UI unter `dist/`. Die normale UI wird im `finally`-Block wieder installiert; danach endet auch der kurzzeitige Clip-HTTP-Server. Der Testplayer versucht, YouTube wieder zu öffnen. Falls der Prozess hart beendet oder der Rechner ausgeschaltet wird, kann die UI mit `python3 tools/tv.py update` wiederhergestellt werden.
+
+Die eigenen Testvideos, Test-UI-Pakete, HTTP-Laufzeitadressen und vollständigen Diagnoseaufzeichnungen bleiben unter `.local/` und werden nicht committed. Der Testplayer-Quellcode liegt unter `src/diagnostics/hdr-player.html`. Produktionspakete enthalten diesen Testplayer nicht.

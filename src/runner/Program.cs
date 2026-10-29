@@ -101,7 +101,13 @@ class Program
             state.Observe(-1,0);check(state.Confirmed==true&&!state.Available,"Transient read error retains last mode");state.Observe(-1,0);state.Observe(-1,0);check(state.Confirmed==false,"Repeated unavailable status falls back to SDR");
             state.Observe(0,2);check(!state.Available&&state.Confirmed==false,"Unknown enum must not enable HDR");
             state.Observe(0,1);state.Observe(0,1);state.Observe(0,0);state.Observe(0,0);check(state.Confirmed==false,"HDR to SDR switches back");
-            Console.WriteLine("PASS native HDR state stabilization, glitch rejection, SDR fallback and recovery");return 0;
+            state.Observe(0,1,"",0,1);state.Observe(0,1,"",0,1);check(state.ConfirmedFormat=="pq","PQ format confirmed");
+            state.Observe(0,1,"",0,2);check(state.ConfirmedFormat=="pq","Require stable format change");state.Observe(0,1,"",0,2);check(state.ConfirmedFormat=="hlg","HLG confirmed without SDR intermediate");
+            state.Observe(0,1,"",0,3);check(!state.FormatAvailable&&state.Confirmed==true,"Unverified enum retains independently confirmed HDR status");state.Observe(0,1,"",0,3);state.Observe(0,1,"",0,3);check(state.ConfirmedFormat=="unknown","Do not guess unknown type");
+            state.Observe(0,0,"",-1,-1);state.Observe(0,0,"",-1,-1);check(state.ConfirmedFormat=="sdr"&&state.Confirmed==false,"SDR does not depend on type getter");
+            state.Observe(0,1,"",-1,-1);state.Observe(0,1,"",-1,-1);check(state.Confirmed==true&&!state.FormatAvailable,"Type getter failure must not break existing HDR status");
+            check(HdrState.FormatName(1,0,0)=="unknown","Inconsistent HDR/type=SDR must not be called SDR");
+            Console.WriteLine("PASS native HDR state and format stabilization, PQ/HLG transition, unknown enum, independent getter failure, SDR fallback and recovery");return 0;
         }
         if(args.Length>0&&args[0]=="flat-test"){var y=new byte[128*72];var uv=new byte[y.Length/2];for(int i=0;i<y.Length;i++)y[i]=64;for(int i=0;i<uv.Length;i++)uv[i]=128;File.WriteAllBytes(args[1]+".register",FlatImage.Register(201,"HyperTizen-test"));File.WriteAllBytes(args[1]+".nv12",FlatImage.Nv12(y,uv,128,72));return 0;}
         if(args.Length>0&&args[0]=="yuv-test"){

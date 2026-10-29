@@ -17,8 +17,9 @@
       1.303847717013053
     ]
   ],
-  "name": "Samsung VideoPost HLG with approximate TV photo correction",
+  "name": "Samsung VideoPost empirical HDR correction (legacy HLG-shaped curve)",
   "reference_nits": 203,
   "native_eotf_confirmed": false,
-  "calibration": "visual HLG selection, approximate phone photograph match; no instrument calibration"
+  "calibration": "Empirical camera fit; source format is detected separately. VideoPost capture is TV-processed, not raw PQ or HLG.",
+  "capture_transfer_verified": false
 }

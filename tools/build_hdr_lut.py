@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Generate the visually selected Samsung VideoPost HLG profile for HyperHDR.
+"""Generate the existing empirical Samsung VideoPost capture profile for HyperHDR.
+The HLG-shaped curve is not a verified source-transfer decoder for captured frames.
 Requires numpy and libzstd. No credentials or device-specific addresses are embedded.
 """
 import argparse,ctypes,ctypes.util,hashlib,json,pathlib
