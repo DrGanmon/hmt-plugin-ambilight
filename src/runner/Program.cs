@@ -31,7 +31,12 @@ class Program
     static readonly CaptureRecorder recorder=new CaptureRecorder();
     static double captureFramePeriod;
     static PpiFrame capture;static NativeHdrMonitor hdrMonitor;
-    static byte[] targetNv12;static bool hdrEnabled;
+    static FlatImage.WireFrame targetHdrPacket;static bool hdrEnabled,hdrAutomatic,waitingForHdrProfile;static string hdrProfile="pq",hdrTableSet="";
+    static FlatImage.WireFrame HdrPacket(){return hdrProfile=="pq"?FlatImage.PackedYuvWire(capture.Nv12Y,capture.Nv12Uv,HyperTizen.YuvPlanes.OutputWidth,HyperTizen.YuvPlanes.OutputHeight):new FlatImage.WireFrame(FlatImage.Nv12(capture.Nv12Y,capture.Nv12Uv,HyperTizen.YuvPlanes.OutputWidth,HyperTizen.YuvPlanes.OutputHeight));}
+    static long lastAutoCheck;
+    static bool ProfileReady(){
+        long now=DateTime.UtcNow.Ticks;if(now-lastAutoCheck>TimeSpan.TicksPerSecond){lastAutoCheck=now;try{hdrAutomatic=File.ReadAllText("/home/owner/share/tmp/sdk_tools/ht-hdr-auto.txt").Trim()=="1";}catch{}}
+        waitingForHdrProfile=hdrAutomatic&&!hdrMonitor.CanUseProfile(hdrEnabled?hdrProfile:"sdr");return !waitingForHdrProfile;}
     static byte[] targetRgb;static bool stopCapture;static long lastCaptureTicks;
     static void CaptureLoop()
     {
@@ -40,14 +45,14 @@ class Program
             double captureStarted=Timing.Now;
             try{
                 var clock=System.Diagnostics.Stopwatch.StartNew();var rgb=capture.ReadRgb();captureMs=clock.Elapsed.TotalMilliseconds;captureDurations.Add(captureMs);captureIntervals.Mark();lastCaptureMono=Timing.Now;
-                if(hdrEnabled)Interlocked.Exchange(ref targetNv12,FlatImage.Nv12(capture.Nv12Y,capture.Nv12Uv,HyperTizen.YuvPlanes.OutputWidth,HyperTizen.YuvPlanes.OutputHeight));
+                if(hdrEnabled)Interlocked.Exchange(ref targetHdrPacket,HdrPacket());
                 recorder.Add(rgb);Interlocked.Exchange(ref targetRgb,rgb);Interlocked.Exchange(ref lastCaptureTicks,DateTime.UtcNow.Ticks);error="";
                 Thread.Sleep(Math.Max(1,(int)Math.Ceiling(captureFramePeriod-(Timing.Now-captureStarted))));
             }catch(Exception e){Interlocked.Increment(ref captureErrors);error=e.Message;Status();Thread.Sleep(100);}
         }
     }
     static readonly object statusGate=new object();
-    static void Status(){lock(statusGate){try{File.WriteAllText(StatusPath+".new",JsonSerializer.Serialize(new{pid=getpid(),uid=geteuid(),running,connected,sent,accepted,changedFrames,captureMs,encodeMs,smoothingMs,transport,hdrEnabled,hdrDetection=hdrMonitor==null?null:hdrMonitor.Snapshot(),transmittedWidth=hdrEnabled?HyperTizen.YuvPlanes.OutputWidth:64,transmittedHeight=hdrEnabled?HyperTizen.YuvPlanes.OutputHeight:36,udpDropped,captureErrors,captureFramePeriodMs=captureFramePeriod,timing=new{captureIntervals=captureIntervals.Snapshot(),captureDurations=captureDurations.Snapshot(),outputIntervals=outputIntervals.Snapshot(),udpDurations=udpDurations.Snapshot(),sourceAges=sourceAges.Snapshot(),gc0=GC.CollectionCount(0),gc1=GC.CollectionCount(1),gc2=GC.CollectionCount(2)},tcpNoDelay,tcpQuickAck,networkBacklogBytes=NetworkBacklog(),tcpInfo=TcpInfo(),ackMs,pendingFrames=pending.Count,lastCaptureUtc=new DateTime(Interlocked.Read(ref lastCaptureTicks),DateTimeKind.Utc),reconnects,captureMode=capture==null?0:capture.Mode,captureFormat=capture==null?0:capture.Format,reportedFormat=capture==null?0:capture.ReportedFormat,requestedWidth=capture==null?0:capture.RequestedWidth,requestedHeight=capture==null?0:capture.RequestedHeight,width=capture==null?0:capture.Width,height=capture==null?0:capture.Height,lumaVariance=capture==null?0:capture.LumaVariance,chromaVariance=capture==null?0:capture.ChromaVariance,lastResponse,error,transportError,utc=DateTime.UtcNow}));File.Move(StatusPath+".new",StatusPath,true);}catch{}}}
+    static void Status(){lock(statusGate){try{File.WriteAllText(StatusPath+".new",JsonSerializer.Serialize(new{pid=getpid(),uid=geteuid(),running,connected,sent,accepted,changedFrames,captureMs,encodeMs,smoothingMs,transport,hdrEnabled,activeHdrProfile=hdrEnabled?hdrProfile:"sdr",activeLutSection=hdrEnabled?(hdrProfile=="pq"?0:1):-1,hdrTableSet,waitingForHdrProfile,hdrDetection=hdrMonitor==null?null:hdrMonitor.Snapshot(),transmittedWidth=hdrEnabled?HyperTizen.YuvPlanes.OutputWidth:64,transmittedHeight=hdrEnabled?HyperTizen.YuvPlanes.OutputHeight:36,udpDropped,captureErrors,captureFramePeriodMs=captureFramePeriod,timing=new{captureIntervals=captureIntervals.Snapshot(),captureDurations=captureDurations.Snapshot(),outputIntervals=outputIntervals.Snapshot(),udpDurations=udpDurations.Snapshot(),sourceAges=sourceAges.Snapshot(),gc0=GC.CollectionCount(0),gc1=GC.CollectionCount(1),gc2=GC.CollectionCount(2)},tcpNoDelay,tcpQuickAck,networkBacklogBytes=NetworkBacklog(),tcpInfo=TcpInfo(),ackMs,pendingFrames=pending.Count,lastCaptureUtc=new DateTime(Interlocked.Read(ref lastCaptureTicks),DateTimeKind.Utc),reconnects,captureMode=capture==null?0:capture.Mode,captureFormat=capture==null?0:capture.Format,reportedFormat=capture==null?0:capture.ReportedFormat,requestedWidth=capture==null?0:capture.RequestedWidth,requestedHeight=capture==null?0:capture.RequestedHeight,width=capture==null?0:capture.Width,height=capture==null?0:capture.Height,lumaVariance=capture==null?0:capture.LumaVariance,chromaVariance=capture==null?0:capture.ChromaVariance,lastResponse,error,transportError,utc=DateTime.UtcNow}));File.Move(StatusPath+".new",StatusPath,true);}catch{}}}
     static async Task Receive(ClientWebSocket socket,CancellationToken token)
     {
         var buffer=new byte[65536];try{
@@ -65,18 +70,20 @@ class Program
     static async Task ReadExact(NetworkStream stream,byte[] bytes,CancellationToken token){int at=0;while(at<bytes.Length){int n=await stream.ReadAsync(bytes,at,bytes.Length-at,token);if(n==0)throw new IOException("HyperHDR connection closed");at+=n;}}
     static async Task<byte[]> FlatReply(NetworkStream stream,CancellationToken token){var size=new byte[4];await ReadExact(stream,size,token);int n=(size[0]<<24)|(size[1]<<16)|(size[2]<<8)|size[3];if(n<8||n>65536)throw new InvalidDataException("Invalid HyperHDR reply length");var data=new byte[n];await ReadExact(stream,data,token);string e=FlatImage.ReplyError(data);if(e!=null)throw new IOException("HyperHDR: "+e);return data;}
     static async Task FlatSend(NetworkStream stream,byte[] data,CancellationToken token){int n=data.Length;var packet=new byte[n+4];packet[0]=(byte)(n>>24);packet[1]=(byte)(n>>16);packet[2]=(byte)(n>>8);packet[3]=(byte)n;Buffer.BlockCopy(data,0,packet,4,n);await stream.WriteAsync(packet,0,packet.Length,token);}
+    static async Task FlatSend(NetworkStream stream,FlatImage.WireFrame frame,CancellationToken token){foreach(var part in frame.Segments)await stream.WriteAsync(part,0,part.Length,token);}
     static async Task ReceiveFlat(NetworkStream stream,CancellationToken token){try{while(!token.IsCancellationRequested){await FlatReply(stream,token);QuickAck();Interlocked.Increment(ref accepted);Interlocked.Exchange(ref lastAckTicks,DateTime.UtcNow.Ticks);}}catch(Exception e){if(!token.IsCancellationRequested)transportError=e.Message;}finally{connectionDown=true;connected=false;}}
     static async Task SendHdr(Uri uri,int max){
-        transport="hyperhdr-nv12-hdr";smoothingMs=0;byte[] previous=null;
+        transport=hdrProfile=="pq"?"hyperhdr-pq-yuv444":"hyperhdr-hlg-nv12";smoothingMs=0;FlatImage.WireFrame previous=null;
         while((max<0||sent<max)&&!File.Exists(StopPath)){
             using(var client=new TcpClient())using(var cts=new CancellationTokenSource()){
                 Task receiver=null;
                 try{
                     var connect=client.ConnectAsync(uri.Host,19400);if(await Task.WhenAny(connect,Task.Delay(5000))!=connect)throw new IOException("HyperHDR FlatBuffers connect timeout");await connect;client.NoDelay=true;LowLatencySocket(19400);
-                    var stream=client.GetStream();using(var timeout=new CancellationTokenSource(5000)){await FlatSend(stream,FlatImage.Register(99,"HyperTizen HDR"),timeout.Token);await FlatReply(stream,timeout.Token);}
+                    var stream=client.GetStream();using(var timeout=new CancellationTokenSource(5000)){await FlatSend(stream,FlatImage.Register(99,"HyperTizen "+hdrProfile.ToUpperInvariant()),timeout.Token);await FlatReply(stream,timeout.Token);}
                     connectionDown=false;connected=true;lastResponse="NV12 registration accepted";Interlocked.Exchange(ref lastAckTicks,DateTime.UtcNow.Ticks);receiver=ReceiveFlat(stream,cts.Token);Status();
                     while((max<0||sent<max)&&!File.Exists(StopPath)&&!connectionDown){
-                        var frame=Volatile.Read(ref targetNv12);
+                        if(!ProfileReady()){Status();await Task.Delay(50);continue;}
+                        var frame=Volatile.Read(ref targetHdrPacket);
                         if(ReferenceEquals(frame,previous)||frame==null){await Task.Delay(2);continue;}
                         if(NetworkBacklog()>32768){if(DateTime.UtcNow.Ticks-Interlocked.Read(ref lastAckTicks)>TimeSpan.TicksPerSecond)throw new IOException("HDR TCP transmission stalled");await Task.Delay(2);continue;}
                         if(DateTime.UtcNow.Ticks-Interlocked.Read(ref lastAckTicks)>TimeSpan.TicksPerSecond*5)throw new IOException("HDR image acknowledgements stalled");
@@ -101,15 +108,15 @@ class Program
             state.Observe(-1,0);check(state.Confirmed==true&&!state.Available,"Transient read error retains last mode");state.Observe(-1,0);state.Observe(-1,0);check(state.Confirmed==false,"Repeated unavailable status falls back to SDR");
             state.Observe(0,2);check(!state.Available&&state.Confirmed==false,"Unknown enum must not enable HDR");
             state.Observe(0,1);state.Observe(0,1);state.Observe(0,0);state.Observe(0,0);check(state.Confirmed==false,"HDR to SDR switches back");
-            state.Observe(0,1,"",0,1);state.Observe(0,1,"",0,1);check(state.ConfirmedFormat=="pq","PQ format confirmed");
-            state.Observe(0,1,"",0,2);check(state.ConfirmedFormat=="pq","Require stable format change");state.Observe(0,1,"",0,2);check(state.ConfirmedFormat=="hlg","HLG confirmed without SDR intermediate");
+            state.Observe(0,1,"",0,1);state.Observe(0,1,"",0,1);check(state.ConfirmedFormat=="pq","PQ format confirmed");check(state.CanUseProfile("pq")&&!state.CanUseProfile("hlg")&&!state.CanUseProfile("sdr"),"Only the matching profile may send");
+            state.Observe(0,1,"",0,2);check(state.ConfirmedFormat=="pq","Require stable format change");check(!state.CanUseProfile("pq"),"Pause old table as soon as a new raw format is observed");state.Observe(0,1,"",0,2);check(state.ConfirmedFormat=="hlg","HLG confirmed without SDR intermediate");
             state.Observe(0,1,"",0,3);check(!state.FormatAvailable&&state.Confirmed==true,"Unverified enum retains independently confirmed HDR status");state.Observe(0,1,"",0,3);state.Observe(0,1,"",0,3);check(state.ConfirmedFormat=="unknown","Do not guess unknown type");
             state.Observe(0,0,"",-1,-1);state.Observe(0,0,"",-1,-1);check(state.ConfirmedFormat=="sdr"&&state.Confirmed==false,"SDR does not depend on type getter");
             state.Observe(0,1,"",-1,-1);state.Observe(0,1,"",-1,-1);check(state.Confirmed==true&&!state.FormatAvailable,"Type getter failure must not break existing HDR status");
             check(HdrState.FormatName(1,0,0)=="unknown","Inconsistent HDR/type=SDR must not be called SDR");
             Console.WriteLine("PASS native HDR state and format stabilization, PQ/HLG transition, unknown enum, independent getter failure, SDR fallback and recovery");return 0;
         }
-        if(args.Length>0&&args[0]=="flat-test"){var y=new byte[128*72];var uv=new byte[y.Length/2];for(int i=0;i<y.Length;i++)y[i]=64;for(int i=0;i<uv.Length;i++)uv[i]=128;File.WriteAllBytes(args[1]+".register",FlatImage.Register(201,"HyperTizen-test"));File.WriteAllBytes(args[1]+".nv12",FlatImage.Nv12(y,uv,128,72));return 0;}
+        if(args.Length>0&&args[0]=="flat-test"){var y=new byte[128*72];var uv=new byte[y.Length/2];for(int i=0;i<y.Length;i++)y[i]=64;for(int i=0;i<uv.Length;i++)uv[i]=128;File.WriteAllBytes(args[1]+".register",FlatImage.Register(201,"HyperTizen-test"));File.WriteAllBytes(args[1]+".nv12",FlatImage.Nv12(y,uv,128,72));File.WriteAllBytes(args[1]+".pq",FlatImage.PackedYuv(y,uv,128,72));return 0;}
         if(args.Length>0&&args[0]=="yuv-test"){
             const int w=128,h=72;var y=new byte[w*h];for(int i=0;i<y.Length;i++)y[i]=100;
             for(int format=0;format<=1;format++){
@@ -130,11 +137,14 @@ class Program
             using(lease)using(capture=new PpiFrame())using(hdrMonitor=new NativeHdrMonitor())
             {
                 try{hdrEnabled=File.ReadAllText("/home/owner/share/tmp/sdk_tools/ht-hdr-mode.txt").Trim()=="1";}catch{}
+                try{hdrProfile=File.ReadAllText("/home/owner/share/tmp/sdk_tools/ht-hdr-profile.txt").Trim();hdrAutomatic=File.ReadAllText("/home/owner/share/tmp/sdk_tools/ht-hdr-auto.txt").Trim()=="1";}catch{}
+                if(hdrProfile!="pq"&&hdrProfile!="hlg")throw new InvalidDataException("Unknown HDR profile");
+                if(hdrEnabled){using(var manifest=JsonDocument.Parse(File.ReadAllText("/home/owner/share/tmp/sdk_tools/hdr-tables.json"))){if(manifest.RootElement.GetProperty("version").GetInt32()<3)throw new InvalidDataException("Separated HDR tables required");hdrTableSet=manifest.RootElement.GetProperty("raw_sha256").GetString();}}
                 capture.HdrEnabled=hdrEnabled;
                 byte[] first=null;running=true;Status();
                 while(first==null&&!File.Exists(StopPath))
                 {
-                    try{targetRgb=capture.ReadRgb();lastCaptureMono=Timing.Now;Interlocked.Exchange(ref lastCaptureTicks,DateTime.UtcNow.Ticks);first=Png.Encode(targetRgb,64,36);if(hdrEnabled)targetNv12=FlatImage.Nv12(capture.Nv12Y,capture.Nv12Uv,HyperTizen.YuvPlanes.OutputWidth,HyperTizen.YuvPlanes.OutputHeight);error="";}
+                    try{targetRgb=capture.ReadRgb();lastCaptureMono=Timing.Now;Interlocked.Exchange(ref lastCaptureTicks,DateTime.UtcNow.Ticks);first=Png.Encode(targetRgb,64,36);if(hdrEnabled)targetHdrPacket=HdrPacket();error="";}
                     catch(Exception e){error=e.Message;Status();if(args.Length==0||args[0]=="probe")throw;await Task.Delay(100);}
                 }
                 if(first==null){running=false;Status();return 0;}
@@ -176,6 +186,7 @@ class Program
                             LowLatencySocket(uri.Port);pending.Clear();Interlocked.Exchange(ref lastAckTicks,DateTime.UtcNow.Ticks);connectFailures=0;connected=true;connectionDown=false;receiver=Receive(socket,cts.Token);Status();
                             while((max<0||sent<max)&&!File.Exists(StopPath)&&socket.State==WebSocketState.Open&&!connectionDown)
                             {
+                                if(!ProfileReady()){Status();await Task.Delay(50);continue;}
                                 if(pending.Count>128)throw new IOException("Image acknowledgements stalled");
                                 if(NetworkBacklog()>32768){if(DateTime.UtcNow.Ticks-Interlocked.Read(ref lastAckTicks)>TimeSpan.TicksPerSecond)throw new IOException("TCP transmission stalled");await Task.Delay(2);continue;}
                                 if(DateTime.UtcNow.Ticks-Interlocked.Read(ref lastCaptureTicks)>TimeSpan.TicksPerSecond){Status();await Task.Delay(100);continue;}

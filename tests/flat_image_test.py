@@ -20,7 +20,7 @@ p=argparse.ArgumentParser();p.add_argument('--server');args=p.parse_args()
 with tempfile.TemporaryDirectory() as tmp:
  base=pathlib.Path(tmp)/'frame'
  subprocess.run([str(ROOT/'.local/toolchain/dotnet/dotnet'),str(ROOT/'.local/build/runner/HyperTizenRunner.dll'),'flat-test',str(base)],env={**os.environ,'DOTNET_ROLL_FORWARD':'Major'},check=True,capture_output=True)
- packets=[base.with_suffix('.'+suffix).read_bytes() for suffix in ('register','nv12')]
+ packets=[base.with_suffix('.'+suffix).read_bytes() for suffix in ('register','nv12','pq')]
  for data,kind in zip(packets,(4,2)):
   root=table(data,struct.unpack_from('<I',data)[0]);assert data[root(0)]==kind
  reg=table(packets[0],target(packets[0],table(packets[0],struct.unpack_from('<I',packets[0])[0])(1)))
@@ -28,6 +28,9 @@ with tempfile.TemporaryDirectory() as tmp:
  data=packets[1];root=table(data,struct.unpack_from('<I',data)[0]);image=table(data,target(data,root(1)));assert data[image(0)]==2
  nv12=table(data,target(data,image(1)));assert struct.unpack_from('<i',data,nv12(2))[0]==128;assert struct.unpack_from('<i',data,nv12(3))[0]==72
  assert vector(data,nv12(0))==bytes([64])*9216;assert vector(data,nv12(1))==bytes([128])*4608
+ data=packets[2];root=table(data,struct.unpack_from('<I',data)[0]);image=table(data,target(data,root(1)));assert data[image(0)]==1
+ raw=table(data,target(data,image(1)));assert struct.unpack_from('<i',data,raw(1))[0]==128;assert struct.unpack_from('<i',data,raw(2))[0]==72
+ assert vector(data,raw(0))==bytes([64,128,128])*9216,'PQ RawImage must carry exact YUV coordinates'
  if args.server:
   with socket.create_connection((args.server,19400),5) as s:
    s.settimeout(5)

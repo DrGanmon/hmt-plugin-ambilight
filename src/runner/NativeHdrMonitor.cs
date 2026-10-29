@@ -44,6 +44,10 @@ sealed class HdrState
         if(candidate==state)consecutive++;else{candidate=state;consecutive=1;}
         if(consecutive>=2)Confirmed=state==1;
     }
+    public bool CanUseProfile(string profile){
+        var raw=ReturnCode==0?FormatName(RawStatus,TypeReturnCode,RawType):"unknown";
+        return raw=="unknown"?profile=="sdr":raw==profile;
+    }
     public object Snapshot()=>new{source="avoc_get_hdr_status",available=Available,confirmed=Confirmed,returnCode=ReturnCode,rawStatus=RawStatus,consecutiveSamples=consecutive,failures,typeSource="avoc_get_hdr_type",typeReturnCode=TypeReturnCode,rawType=RawType,formatAvailable=FormatAvailable,confirmedFormat=ConfirmedFormat,formatError=FormatError,lastSampleUtc=SampleUtc,error=Error};
 }
 sealed class NativeHdrMonitor:IDisposable
@@ -69,6 +73,7 @@ sealed class NativeHdrMonitor:IDisposable
         }
     }
     public object Snapshot(){lock(gate)return state.Snapshot();}
+    public bool CanUseProfile(string profile){lock(gate)return state.CanUseProfile(profile);}
     // A platform IPC call must never hold up capture shutdown; its worker is a
     // background thread. Cancellation is observed as soon as the read returns.
     public void Dispose(){cancel.Cancel();}

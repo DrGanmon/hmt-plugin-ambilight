@@ -68,10 +68,11 @@ def test_clips():
    w,h=struct.unpack('<2I',(base/(name+'-header.bin')).read_bytes()[:8]);y=(base/(name+'-y.bin')).read_bytes();levels=[]
    for col in range(9):
     x=(2*col+1)*w//18;row=h//2;levels.append(statistics.median(y[(row+dy)*w+x+dx] for dy in range(-2,3) for dx in range(-2,3)))
-   result={'clip':name,'native':native,'resident':current.get('hdrDetection'),'capture_size':[w,h],'captured_y':levels,'source_8bit_y':[16,32,64,96,128,160,192,224,235]};results.append(result);(base/'results.json').write_text(json.dumps(results,indent=2));print(json.dumps(result),flush=True)
+   result={'clip':name,'native':native,'resident':current.get('hdrDetection'),'capture_size':[w,h],'captured_y':levels,'source_8bit_y':[16,32,64,96,128,160,192,224,235],'active_profile':current.get('activeHdrProfile'),'active_lut_section':current.get('activeLutSection')};results.append(result);(base/'results.json').write_text(json.dumps(results,indent=2));print(json.dumps(result),flush=True)
    expected={'sdr':0,'pq':1,'hlg':2}[name]
    if native.get('returnCode')!=0 or native.get('typeReturnCode')!=0 or native.get('rawType')!=expected or native.get('format')!=name:raise RuntimeError('Unexpected native type: '+name)
    if current.get('hdrDetection',{}).get('confirmedFormat')!=name:raise RuntimeError('Resident format not confirmed: '+name)
+   if current.get('hdrAutomatic') and (current.get('activeHdrProfile')!=name or current.get('activeLutSection')!={'sdr':-1,'pq':0,'hlg':1}[name]):raise RuntimeError('Wrong active profile/table: '+name)
  finally:
   control={'clip':'done','sequence':999};time.sleep(2)
   try:

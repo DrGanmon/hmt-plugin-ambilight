@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Generate the existing empirical Samsung VideoPost capture profile for HyperHDR.
+"""Generate the LEGACY empirical VideoPost profile (rollback only).
+Production v3 tables are generated with tools/hdr_calibration.py.
 The HLG-shaped curve is not a verified source-transfer decoder for captured frames.
 Requires numpy and libzstd. No credentials or device-specific addresses are embedded.
 """
@@ -31,10 +32,17 @@ def build(directory,nits=203,profile=None):
   rgb=np.stack((np.broadcast_to(Y+1.5748*v,(256,256)),Y-.1873*u-.4681*v,Y+1.8556*u),axis=-1)
   table[2,vbyte]=np.rint(np.clip(rgb,0,1)*255).astype('uint8')
  table.flush();del table
+ meta={'profile':profile.get('name','Samsung VideoPost HLG comparison D'),'version':2,'correction_gamma':gamma,'correction_matrix':matrix.tolist(),'reference_nits':nits,'range':'limited','matrix':'BT2020 NCL to linear BT709, sRGB encoding','native_eotf_confirmed':False,}
+ compress_lut(raw,directory,meta)
+
+def compress_lut(raw,directory,meta):
  source=raw.read_bytes();lib=ctypes.CDLL(ctypes.util.find_library('zstd'));lib.ZSTD_compressBound.argtypes=[ctypes.c_size_t];lib.ZSTD_compressBound.restype=ctypes.c_size_t;lib.ZSTD_compress.argtypes=[ctypes.c_void_p,ctypes.c_size_t,ctypes.c_void_p,ctypes.c_size_t,ctypes.c_int];lib.ZSTD_compress.restype=ctypes.c_size_t;lib.ZSTD_isError.argtypes=[ctypes.c_size_t];lib.ZSTD_isError.restype=ctypes.c_uint
  buf=ctypes.create_string_buffer(lib.ZSTD_compressBound(len(source)));size=lib.ZSTD_compress(buf,len(buf),source,len(source),5)
  if lib.ZSTD_isError(size):raise RuntimeError('ZSTD compression failed')
- dest=directory/'lut_lin_tables.3d.zst';dest.write_bytes(buf.raw[:size]);meta={'profile':profile.get('name','Samsung VideoPost HLG comparison D'),'version':2,'correction_gamma':gamma,'correction_matrix':matrix.tolist(),'reference_nits':nits,'range':'limited','matrix':'BT2020 NCL to linear BT709, sRGB encoding','native_eotf_confirmed':False,'raw_bytes':len(source),'compressed_bytes':size,'raw_sha256':hashlib.sha256(source).hexdigest(),'compressed_sha256':hashlib.sha256(dest.read_bytes()).hexdigest()};(directory/'profile.json').write_text(json.dumps(meta,indent=2)+'\n');print(json.dumps(meta,indent=2))
+ dest=directory/'lut_lin_tables.3d.zst';dest.write_bytes(buf.raw[:size])
+ meta.update(raw_bytes=len(source),compressed_bytes=size,raw_sha256=hashlib.sha256(source).hexdigest(),compressed_sha256=hashlib.sha256(dest.read_bytes()).hexdigest())
+ (directory/'profile.json').write_text(json.dumps(meta,indent=2)+'\n');print(json.dumps(meta,indent=2))
+
 if __name__=='__main__':
  p=argparse.ArgumentParser();p.add_argument('--output',type=pathlib.Path,default=ROOT/'.local/hdr-lut');p.add_argument('--nits',type=float);p.add_argument('--profile',type=pathlib.Path,default=ROOT/'config/hdr-profile.json');a=p.parse_args();profile=json.loads(a.profile.read_text());nits=a.nits or float(profile.get('reference_nits',203))
  if not 50<=nits<=1000:raise SystemExit('nits must be between 50 and 1000')

@@ -3,10 +3,11 @@ import argparse,sys,json,os,time,http.server,threading,socket,secrets,hashlib
 from pathlib import Path
 from urllib.parse import urlparse
 from common import ROOT,settings
+from hdr_manifest import validate
 sys.path.insert(0,str(ROOT/'.local/python-libs'));import websocket
 os.umask(0o077)
 def main():
- p=argparse.ArgumentParser();p.add_argument('action',choices=['status','backup','enable-hdr','install-hdr']);p.add_argument('--server');p.add_argument('--lut-dir',type=Path,default=ROOT/'.local/hdr-lut');a=p.parse_args();url=a.server or settings()['hyperhdr_url'];w=websocket.create_connection(url,timeout=8);counter=0
+ p=argparse.ArgumentParser();p.add_argument('action',choices=['status','backup','enable-hdr','install-hdr']);p.add_argument('--server');p.add_argument('--lut-dir',type=Path,default=ROOT/'.local/hdr-separated-lut');a=p.parse_args();url=a.server or settings()['hyperhdr_url'];w=websocket.create_connection(url,timeout=8);counter=0
  def call(command,**kw):
   nonlocal counter;counter+=1;w.send(json.dumps({'command':command,'tan':counter,**kw}))
   while True:
@@ -18,8 +19,9 @@ def main():
   if a.action=='install-hdr':
    config=call('config',subcommand='getconfig')['info'];backup=ROOT/'.private/backups/hyperhdr'/('before-hdr-lut-'+str(int(time.time()))+'.json');backup.parent.mkdir(parents=True,exist_ok=True);backup.write_text(json.dumps(config,indent=2));backup.chmod(0o600)
    lut=a.lut_dir/'lut_lin_tables.3d.zst'
-   if not lut.is_file():raise RuntimeError('Zuerst tools/build_hdr_lut.py ausführen')
+   if not lut.is_file():raise RuntimeError('Zuerst tools/hdr_calibration.py build ausführen')
    meta=json.loads((a.lut_dir/'profile.json').read_text())
+   if meta.get('version',0)>=3:validate(meta)
    if hashlib.sha256(lut.read_bytes()).hexdigest()!=meta['compressed_sha256']:raise RuntimeError('LUT-Prüfsumme stimmt nicht')
    host=urlparse(url).hostname;route=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);route.connect((host,19400));local=route.getsockname()[0];route.close();prefix='/'+secrets.token_hex(16)
    class Handler(http.server.BaseHTTPRequestHandler):
@@ -40,7 +42,7 @@ def main():
      if r.get('command')=='lut-install-update':
       info=r.get('info',r.get('result',{}))
       if info.get('status')!=1:raise RuntimeError('LUT-Installation fehlgeschlagen: '+str(info.get('error')))
-      print('HLG-Farbtabelle installiert und neu geladen.');break
+      print('HDR-Tabellensatz installiert und neu geladen.');break
    finally:server.shutdown();server.server_close();thread.join()
    config=call('config',subcommand='getconfig')['info']
    config['flatbufServer']['enable']=True;config['flatbufServer']['hdrToneMapping']=True
