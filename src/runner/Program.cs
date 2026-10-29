@@ -28,20 +28,22 @@ class Program
     static readonly Timing captureIntervals=new Timing(),captureDurations=new Timing(),outputIntervals=new Timing(),udpDurations=new Timing(),sourceAges=new Timing();
     static long captureErrors;static double lastCaptureMono;
     static readonly CaptureRecorder recorder=new CaptureRecorder();
+    static double captureFramePeriod;
     static PpiFrame capture;
     static byte[] targetRgb;static bool stopCapture;static long lastCaptureTicks;
     static void CaptureLoop()
     {
         while(!stopCapture&&!File.Exists(StopPath))
         {
+            double captureStarted=Timing.Now;
             try{
                 var clock=System.Diagnostics.Stopwatch.StartNew();var rgb=capture.ReadRgb();captureMs=clock.Elapsed.TotalMilliseconds;captureDurations.Add(captureMs);captureIntervals.Mark();lastCaptureMono=Timing.Now;
                 recorder.Add(rgb);Interlocked.Exchange(ref targetRgb,rgb);Interlocked.Exchange(ref lastCaptureTicks,DateTime.UtcNow.Ticks);error="";
-                Thread.Sleep(1);
+                Thread.Sleep(Math.Max(1,(int)Math.Ceiling(captureFramePeriod-(Timing.Now-captureStarted))));
             }catch(Exception e){Interlocked.Increment(ref captureErrors);error=e.Message;Status();Thread.Sleep(100);}
         }
     }
-    static void Status(){try{File.WriteAllText(StatusPath,JsonSerializer.Serialize(new{pid=getpid(),uid=geteuid(),running,connected,sent,accepted,changedFrames,captureMs,encodeMs,smoothingMs,transport,udpDropped,captureErrors,timing=new{captureIntervals=captureIntervals.Snapshot(),captureDurations=captureDurations.Snapshot(),outputIntervals=outputIntervals.Snapshot(),udpDurations=udpDurations.Snapshot(),sourceAges=sourceAges.Snapshot(),gc0=GC.CollectionCount(0),gc1=GC.CollectionCount(1),gc2=GC.CollectionCount(2)},tcpNoDelay,tcpQuickAck,networkBacklogBytes=NetworkBacklog(),tcpInfo=TcpInfo(),ackMs,pendingFrames=pending.Count,lastCaptureUtc=new DateTime(Interlocked.Read(ref lastCaptureTicks),DateTimeKind.Utc),reconnects,requestedWidth=capture==null?0:capture.RequestedWidth,requestedHeight=capture==null?0:capture.RequestedHeight,width=capture==null?0:capture.Width,height=capture==null?0:capture.Height,lumaVariance=capture==null?0:capture.LumaVariance,chromaVariance=capture==null?0:capture.ChromaVariance,lastResponse,error,transportError,utc=DateTime.UtcNow}));}catch{}}
+    static void Status(){try{File.WriteAllText(StatusPath,JsonSerializer.Serialize(new{pid=getpid(),uid=geteuid(),running,connected,sent,accepted,changedFrames,captureMs,encodeMs,smoothingMs,transport,udpDropped,captureErrors,captureFramePeriodMs=captureFramePeriod,timing=new{captureIntervals=captureIntervals.Snapshot(),captureDurations=captureDurations.Snapshot(),outputIntervals=outputIntervals.Snapshot(),udpDurations=udpDurations.Snapshot(),sourceAges=sourceAges.Snapshot(),gc0=GC.CollectionCount(0),gc1=GC.CollectionCount(1),gc2=GC.CollectionCount(2)},tcpNoDelay,tcpQuickAck,networkBacklogBytes=NetworkBacklog(),tcpInfo=TcpInfo(),ackMs,pendingFrames=pending.Count,lastCaptureUtc=new DateTime(Interlocked.Read(ref lastCaptureTicks),DateTimeKind.Utc),reconnects,captureMode=capture==null?0:capture.Mode,requestedWidth=capture==null?0:capture.RequestedWidth,requestedHeight=capture==null?0:capture.RequestedHeight,width=capture==null?0:capture.Width,height=capture==null?0:capture.Height,lumaVariance=capture==null?0:capture.LumaVariance,chromaVariance=capture==null?0:capture.ChromaVariance,lastResponse,error,transportError,utc=DateTime.UtcNow}));}catch{}}
     static async Task Receive(ClientWebSocket socket,CancellationToken token)
     {
         var buffer=new byte[65536];try{
@@ -58,7 +60,7 @@ class Program
     }
     static async Task<int> Main(string[] args)
     {
-        ThreadPool.SetMinThreads(8,8);
+        ThreadPool.SetMinThreads(8,8);try{double fps;if(double.TryParse(File.ReadAllText("/home/owner/share/tmp/sdk_tools/ht-capture-fps.txt").Trim(),out fps)&&fps>=5&&fps<=60)captureFramePeriod=1000/fps;}catch{}
         if(args.Length>0&&args[0]=="png-test"){var data=new byte[12];for(int i=0;i<4;i++)data[i*3]=255;File.WriteAllBytes(args[1],Png.Encode(data,2,2));return 0;}
         Console.WriteLine("HyperTizenRunner PID="+getpid()+" UID="+geteuid()+" LABEL="+File.ReadAllText("/proc/self/attr/current").Trim());
         try

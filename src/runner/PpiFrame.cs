@@ -10,12 +10,12 @@ sealed class PpiFrame : IDisposable
     static extern int Capture(IntPtr data,IntPtr y,IntPtr c,int length);
     readonly IntPtr data=Marshal.AllocHGlobal(512), y=Marshal.AllocHGlobal(Size*4), c=Marshal.AllocHGlobal(Size*4);
     readonly byte[] zero=new byte[512], luma=new byte[Size], chroma=new byte[Size];
-    public int Width,Height,LastRc,RequestedWidth=960,RequestedHeight=540;
-    public PpiFrame(){try{var parts=File.ReadAllText("/home/owner/share/tmp/sdk_tools/ht-capture-size.txt").Trim().Split(' ');int w=int.Parse(parts[0]),h=int.Parse(parts[1]);if(w>=64&&w<=960&&h>=36&&h<=540&&w%2==0&&h%2==0){RequestedWidth=w;RequestedHeight=h;}}catch{}} public double LumaVariance,ChromaVariance;
+    public int Mode;public int Width,Height,LastRc,RequestedWidth=960,RequestedHeight=540;
+    public PpiFrame(){try{int mode;if(int.TryParse(File.ReadAllText("/home/owner/share/tmp/sdk_tools/ht-capture-mode.txt").Trim(),out mode)&&mode>=0&&mode<=4)Mode=mode;}catch{}try{var parts=File.ReadAllText("/home/owner/share/tmp/sdk_tools/ht-capture-size.txt").Trim().Split(' ');int w=int.Parse(parts[0]),h=int.Parse(parts[1]);if(w>=64&&w<=960&&h>=36&&h<=540&&w%2==0&&h%2==0){RequestedWidth=w;RequestedHeight=h;}}catch{}} public double LumaVariance,ChromaVariance;
     public byte[] ReadRgb()
     {
         Marshal.Copy(zero,0,data,512);
-        Marshal.WriteInt32(data,0,RequestedWidth);Marshal.WriteInt32(data,4,RequestedHeight);Marshal.WriteInt32(data,28,0);Marshal.WriteInt32(data,36,2);Marshal.WriteInt32(data,40,6);
+        Marshal.WriteInt32(data,0,RequestedWidth);Marshal.WriteInt32(data,4,RequestedHeight);Marshal.WriteInt32(data,28,Mode);Marshal.WriteInt32(data,36,2);Marshal.WriteInt32(data,40,6);
         LastRc=Capture(data,y,c,Size);
         if(LastRc!=0)throw new InvalidOperationException("ppicapture rc="+LastRc+"; source unavailable, restricted or unsupported");
         Width=Marshal.ReadInt32(data,0);Height=Marshal.ReadInt32(data,4);
