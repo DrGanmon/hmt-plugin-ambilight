@@ -1,0 +1,22 @@
+{
+  "name": "HLG comparison D baseline",
+  "reference_nits": 203,
+  "gamma": 1,
+  "matrix": [
+    [
+      1,
+      0,
+      0
+    ],
+    [
+      0,
+      1,
+      0
+    ],
+    [
+      0,
+      0,
+      1
+    ]
+  ]
+}

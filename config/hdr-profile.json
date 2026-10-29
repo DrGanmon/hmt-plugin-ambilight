@@ -1,0 +1,24 @@
+{
+  "gamma": 0.5500000000000002,
+  "matrix": [
+    [
+      0.9592698604796894,
+      0.08497718119727565,
+      -0.17685091641016676
+    ],
+    [
+      0.1191376473538339,
+      0.9155701007128783,
+      0.0697543221626264
+    ],
+    [
+      0.08614205425097209,
+      0.10182310935737689,
+      1.303847717013053
+    ]
+  ],
+  "name": "Samsung VideoPost HLG with approximate TV photo correction",
+  "reference_nits": 203,
+  "native_eotf_confirmed": false,
+  "calibration": "visual HLG selection, approximate phone photograph match; no instrument calibration"
+}
