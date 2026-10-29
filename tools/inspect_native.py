@@ -2,13 +2,13 @@
 """Offline ARM/Thumb ELF inspection; never executes or modifies the input binary.
 Requires pyelftools and capstone. Reports belong in ignored local storage.
 """
-import argparse,struct
+import argparse,struct,re
 from pathlib import Path
 from elftools.elf.elffile import ELFFile
 from capstone import Cs,CS_ARCH_ARM,CS_MODE_ARM,CS_MODE_THUMB
 from capstone.arm import ARM_OP_IMM,ARM_OP_MEM,ARM_OP_REG,ARM_REG_PC
 
-def inspect(path,include_unwind=False):
+def inspect(path,include_unwind=False,function_pattern=None):
  with path.open('rb') as f:
   e=ELFFile(f)
   if e['e_machine']!='EM_ARM' or e.elfclass!=32 or not e.little_endian:raise ValueError('Expected little-endian ARM32 ELF')
@@ -67,6 +67,8 @@ def inspect(path,include_unwind=False):
       # labelled as inferred instead of asserting an original function name.
       functions[at]={'st_value':at|1,'st_size':(entries[index+1] if index+1<len(entries) else end)-at,'name':'inferred_thumb_unwind_'+hex(at)}
   for addr,s in sorted(functions.items()):
+   name=s.name if hasattr(s,'name') else s['name']
+   if function_pattern and not re.search(function_pattern,name):continue
    md=Cs(CS_ARCH_ARM,CS_MODE_THUMB if s['st_value']&1 else CS_MODE_ARM);md.detail=True;md.skipdata=True;constants={}
    print('\nFUNCTION',hex(addr),(s.name if hasattr(s,'name') else s['name']),'size',s['st_size'])
    for ins in md.disasm(data(addr,s['st_size']),addr):
@@ -102,4 +104,4 @@ def inspect(path,include_unwind=False):
      if len(part)>=4 and all(32<=c<=126 for c in part):print(hex(s['sh_addr']+at),repr(part.decode()))
      at+=len(part)+1
 if __name__=='__main__':
- p=argparse.ArgumentParser(description=__doc__);p.add_argument('binary',type=Path);p.add_argument('--include-unwind',action='store_true');a=p.parse_args();inspect(a.binary,a.include_unwind)
+ p=argparse.ArgumentParser(description=__doc__);p.add_argument('binary',type=Path);p.add_argument('--include-unwind',action='store_true');p.add_argument('--function-regex');a=p.parse_args();inspect(a.binary,a.include_unwind,a.function_regex)
