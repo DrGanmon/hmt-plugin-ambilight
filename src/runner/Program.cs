@@ -38,6 +38,8 @@ class Program
         long now=DateTime.UtcNow.Ticks;if(now-lastAutoCheck>TimeSpan.TicksPerSecond){lastAutoCheck=now;try{hdrAutomatic=File.ReadAllText("/home/owner/share/tmp/sdk_tools/ht-hdr-auto.txt").Trim()=="1";}catch{}}
         waitingForHdrProfile=hdrAutomatic&&!hdrMonitor.CanUseProfile(hdrEnabled?hdrProfile:"sdr");return !waitingForHdrProfile;}
     static byte[] targetRgb;static bool stopCapture;static long lastCaptureTicks;
+    // Counts captured frames so the HyperHDR output sends only new frames (plus a keepalive), not 50/s duplicates.
+    static long captureSequence;
     static void CaptureLoop()
     {
         while(!stopCapture&&!File.Exists(StopPath))
@@ -46,7 +48,7 @@ class Program
             try{
                 var clock=System.Diagnostics.Stopwatch.StartNew();var rgb=capture.ReadRgb();captureMs=clock.Elapsed.TotalMilliseconds;captureDurations.Add(captureMs);captureIntervals.Mark();lastCaptureMono=Timing.Now;
                 if(hdrEnabled)Interlocked.Exchange(ref targetHdrPacket,HdrPacket());
-                recorder.Add(rgb);Interlocked.Exchange(ref targetRgb,rgb);Interlocked.Exchange(ref lastCaptureTicks,DateTime.UtcNow.Ticks);error="";
+                recorder.Add(rgb);Interlocked.Exchange(ref targetRgb,rgb);Interlocked.Exchange(ref lastCaptureTicks,DateTime.UtcNow.Ticks);Interlocked.Increment(ref captureSequence);error="";
                 Thread.Sleep(Math.Max(1,(int)Math.Ceiling(captureFramePeriod-(Timing.Now-captureStarted))));
             }catch(Exception e){Interlocked.Increment(ref captureErrors);error=e.Message;Status();Thread.Sleep(100);}
         }
@@ -180,7 +182,7 @@ class Program
                         // Disable unsolicited keepalives while investigating the repeated 30-second aborts.
                         // Incoming server pings are still handled by ReceiveAsync.
                         socket.Options.KeepAliveInterval=TimeSpan.Zero;
-                        Task receiver=null;double nextNetworkMs=outputClock.Elapsed.TotalMilliseconds;
+                        Task receiver=null;double nextNetworkMs=outputClock.Elapsed.TotalMilliseconds;long lastSentSequence=-1;double lastSendMs=0;
                         try{
                             using(var timeout=new CancellationTokenSource(5000))await socket.ConnectAsync(uri,timeout.Token);
                             LowLatencySocket(uri.Port);pending.Clear();Interlocked.Exchange(ref lastAckTicks,DateTime.UtcNow.Ticks);connectFailures=0;connected=true;connectionDown=false;receiver=Receive(socket,cts.Token);Status();
@@ -190,6 +192,10 @@ class Program
                                 if(pending.Count>128)throw new IOException("Image acknowledgements stalled");
                                 if(NetworkBacklog()>32768){if(DateTime.UtcNow.Ticks-Interlocked.Read(ref lastAckTicks)>TimeSpan.TicksPerSecond)throw new IOException("TCP transmission stalled");await Task.Delay(2);continue;}
                                 if(DateTime.UtcNow.Ticks-Interlocked.Read(ref lastCaptureTicks)>TimeSpan.TicksPerSecond){Status();await Task.Delay(100);continue;}
+                                // Only new frames are encoded and sent; an unchanged frame is repeated after 500 ms at the latest so
+                                // HyperHDR keeps the priority (duration 1000 ms). With smoothing off the LEDs show the same.
+                                long sequence0=Interlocked.Read(ref captureSequence);
+                                if(sequence0==lastSentSequence&&outputClock.Elapsed.TotalMilliseconds-lastSendMs<500){await Task.Delay(5);continue;}
                                 var frameClock=System.Diagnostics.Stopwatch.StartNew();
                                 byte[] png;
                                 try{
@@ -203,7 +209,7 @@ class Program
                                 string json="{\"tan\":"+sequence+",\"command\":\"image\",\"imagedata\":\""+Convert.ToBase64String(png)+"\",\"name\":\"HyperTizen PPI\",\"format\":\"auto\",\"priority\":99,\"origin\":\"HyperTizen\",\"duration\":1000}";
                                 byte[] bytes=Encoding.UTF8.GetBytes(json);
                                 outputIntervals.Mark();sourceAges.Add(Math.Max(0,Timing.Now-lastCaptureMono));
-                                try{using(var timeout=new CancellationTokenSource(5000))await socket.SendAsync(new ArraySegment<byte>(bytes),WebSocketMessageType.Text,true,timeout.Token);sent++;}
+                                try{using(var timeout=new CancellationTokenSource(5000))await socket.SendAsync(new ArraySegment<byte>(bytes),WebSocketMessageType.Text,true,timeout.Token);sent++;lastSentSequence=sequence0;lastSendMs=outputClock.Elapsed.TotalMilliseconds;}
                                 catch(Exception e){transportError=e.ToString();break;}
                                 if(sent%10==0)Status();nextNetworkMs+=20;double networkNowMs=outputClock.Elapsed.TotalMilliseconds;if(networkNowMs-nextNetworkMs>20)nextNetworkMs=networkNowMs;await Task.Delay(Math.Max(1,(int)Math.Ceiling(nextNetworkMs-networkNowMs)));
                             }
