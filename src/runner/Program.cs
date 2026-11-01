@@ -37,7 +37,7 @@ class Program
     static FlatImage.WireFrame HdrPacket(){return hdrProfile=="pq"?FlatImage.PackedYuvWire(capture.Nv12Y,capture.Nv12Uv,HyperTizen.YuvPlanes.OutputWidth,HyperTizen.YuvPlanes.OutputHeight):new FlatImage.WireFrame(FlatImage.Nv12(capture.Nv12Y,capture.Nv12Uv,HyperTizen.YuvPlanes.OutputWidth,HyperTizen.YuvPlanes.OutputHeight));}
     static long lastAutoCheck;
     static bool ProfileReady(){
-        long now=DateTime.UtcNow.Ticks;if(now-lastAutoCheck>TimeSpan.TicksPerSecond){lastAutoCheck=now;try{hdrAutomatic=File.ReadAllText("/home/owner/share/tmp/sdk_tools/ht-hdr-auto.txt").Trim()=="1";}catch{}}
+        long now=DateTime.UtcNow.Ticks;if(now-lastAutoCheck>TimeSpan.TicksPerSecond){lastAutoCheck=now;try{hdrAutomatic=File.ReadAllText(HmtPlugin.Config("ht-hdr-auto.txt")).Trim()=="1";}catch{}}
         waitingForHdrProfile=hdrAutomatic&&!hdrMonitor.CanUseProfile(hdrEnabled?hdrProfile:"sdr");return !waitingForHdrProfile;}
     static byte[] targetRgb;static bool stopCapture;static long lastCaptureTicks;
     // Counts captured frames so the HyperHDR output sends only new frames (plus a keepalive), not 50/s duplicates.
@@ -142,7 +142,7 @@ class Program
         }
         // hack-my-tizen plugin mode: settings and HyperHDR address come from the server.
         if(HmtPlugin.Active&&args.Length==0){try{args=new[]{HmtPlugin.Prepare()};}catch(Exception e){Console.WriteLine("HMT_PREPARE_ERROR "+e.Message);return 5;}}
-        ThreadPool.SetMinThreads(8,8);try{double fps;if(double.TryParse(File.ReadAllText("/home/owner/share/tmp/sdk_tools/ht-capture-fps.txt").Trim(),out fps)&&fps>=5&&fps<=60)captureFramePeriod=1000/fps;}catch{}
+        ThreadPool.SetMinThreads(8,8);try{double fps;if(double.TryParse(File.ReadAllText(HmtPlugin.Config("ht-capture-fps.txt")).Trim(),out fps)&&fps>=5&&fps<=60)captureFramePeriod=1000/fps;}catch{}
         if(args.Length>0&&args[0]=="png-test"){var data=new byte[12];for(int i=0;i<4;i++)data[i*3]=255;File.WriteAllBytes(args[1],Png.Encode(data,2,2));return 0;}
         Console.WriteLine("HyperTizenRunner PID="+getpid()+" UID="+geteuid()+" LABEL="+File.ReadAllText("/proc/self/attr/current").Trim());
         try
@@ -152,10 +152,10 @@ class Program
             catch(IOException){Console.WriteLine("Capture already running; duplicate start rejected.");return 4;}
             using(lease)using(capture=new PpiFrame())using(hdrMonitor=new NativeHdrMonitor())
             {
-                try{hdrEnabled=File.ReadAllText("/home/owner/share/tmp/sdk_tools/ht-hdr-mode.txt").Trim()=="1";}catch{}
-                try{hdrProfile=File.ReadAllText("/home/owner/share/tmp/sdk_tools/ht-hdr-profile.txt").Trim();hdrAutomatic=File.ReadAllText("/home/owner/share/tmp/sdk_tools/ht-hdr-auto.txt").Trim()=="1";}catch{}
+                try{hdrEnabled=File.ReadAllText(HmtPlugin.Config("ht-hdr-mode.txt")).Trim()=="1";}catch{}
+                try{hdrProfile=File.ReadAllText(HmtPlugin.Config("ht-hdr-profile.txt")).Trim();hdrAutomatic=File.ReadAllText(HmtPlugin.Config("ht-hdr-auto.txt")).Trim()=="1";}catch{}
                 if(hdrProfile!="pq"&&hdrProfile!="hlg")throw new InvalidDataException("Unknown HDR profile");
-                if(hdrEnabled){using(var manifest=JsonDocument.Parse(File.ReadAllText("/home/owner/share/tmp/sdk_tools/hdr-tables.json"))){if(manifest.RootElement.GetProperty("version").GetInt32()<3)throw new InvalidDataException("Separated HDR tables required");hdrTableSet=manifest.RootElement.GetProperty("raw_sha256").GetString();}}
+                if(hdrEnabled){using(var manifest=JsonDocument.Parse(File.ReadAllText(HmtPlugin.Config("hdr-tables.json")))){if(manifest.RootElement.GetProperty("version").GetInt32()<3)throw new InvalidDataException("Separated HDR tables required");hdrTableSet=manifest.RootElement.GetProperty("raw_sha256").GetString();}}
                 capture.HdrEnabled=hdrEnabled;
                 if(HmtPlugin.Active)HmtPlugin.Start(()=>hdrEnabled,()=>hdrProfile,hdrMonitor,()=>hmtStop=true);
                 byte[] first=null;running=true;Status();

@@ -12,7 +12,7 @@ sealed class PpiFrame : IDisposable
     readonly byte[] zero=new byte[512], luma=new byte[Size], chroma=new byte[Size];
     public byte[] Nv12Y,Nv12Uv;public bool HdrEnabled;
     public int ReportedFormat;public int Format;public int Mode;public int Width,Height,LastRc,RequestedWidth=960,RequestedHeight=540;
-    public PpiFrame(){try{int mode;if(int.TryParse(File.ReadAllText("/home/owner/share/tmp/sdk_tools/ht-capture-mode.txt").Trim(),out mode)&&mode>=0&&mode<=4)Mode=mode;}catch{}try{var parts=File.ReadAllText("/home/owner/share/tmp/sdk_tools/ht-capture-size.txt").Trim().Split(' ');int w=int.Parse(parts[0]),h=int.Parse(parts[1]);if(w>=64&&w<=960&&h>=36&&h<=540&&w%2==0&&h%2==0){RequestedWidth=w;RequestedHeight=h;}}catch{}} public double LumaVariance,ChromaVariance;
+    public PpiFrame(){try{int mode;if(int.TryParse(File.ReadAllText(HmtPlugin.Config("ht-capture-mode.txt")).Trim(),out mode)&&mode>=0&&mode<=4)Mode=mode;}catch{}try{var parts=File.ReadAllText(HmtPlugin.Config("ht-capture-size.txt")).Trim().Split(' ');int w=int.Parse(parts[0]),h=int.Parse(parts[1]);if(w>=64&&w<=960&&h>=36&&h<=540&&w%2==0&&h%2==0){RequestedWidth=w;RequestedHeight=h;}}catch{}} public double LumaVariance,ChromaVariance;
     // Time of the driver call and of our own processing of the last frame (status: nativeMs, convertMs).
     public double NativeMs,ConvertMs;
     public byte[] ReadRgb()
