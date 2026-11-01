@@ -1,7 +1,7 @@
 {
  "id": "ambilight",
  "name": "Ambilight (HyperHDR)",
- "version": "1.0.0",
+ "version": "1.1.0",
  "api": 1,
  "processes": [
   {"name": "runner", "run": ["dotnet", "bin/HyperTizenRunner.dll"], "restart": "always", "heartbeat": 60}
