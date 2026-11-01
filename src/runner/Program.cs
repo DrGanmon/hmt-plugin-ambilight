@@ -11,6 +11,8 @@ using System.Threading.Tasks;
 class Program
 {
     const string StatusPath="/tmp/hypertizen-capture-status.json",StopPath="/tmp/hypertizen-capture.stop";
+    // Stop request: the helper's stop file, or the plugin mode (settings changed, HDR switch, token revoked).
+    static volatile bool hmtStop;static bool Stopping()=>hmtStop||File.Exists(StopPath);
     [DllImport("libc.so.6")]static extern uint geteuid();
     [DllImport("libc.so.6")]static extern int getpid();
     [DllImport("libc.so.6",SetLastError=true)]static extern int getpeername(int fd,byte[] address,ref uint length);
@@ -44,7 +46,7 @@ class Program
     static readonly SemaphoreSlim frameReady=new SemaphoreSlim(0,1);
     static void CaptureLoop()
     {
-        while(!stopCapture&&!File.Exists(StopPath))
+        while(!stopCapture&&!Stopping())
         {
             double captureStarted=Timing.Now;
             try{
@@ -84,14 +86,14 @@ class Program
     static async Task ReceiveFlat(NetworkStream stream,CancellationToken token){try{while(!token.IsCancellationRequested){await FlatReply(stream,token);QuickAck();Interlocked.Increment(ref accepted);Interlocked.Exchange(ref lastAckTicks,DateTime.UtcNow.Ticks);}}catch(Exception e){if(!token.IsCancellationRequested)transportError=e.Message;}finally{connectionDown=true;connected=false;}}
     static async Task SendHdr(Uri uri,int max){
         transport=hdrProfile=="pq"?"hyperhdr-pq-yuv444":"hyperhdr-hlg-nv12";smoothingMs=0;FlatImage.WireFrame previous=null;
-        while((max<0||sent<max)&&!File.Exists(StopPath)){
+        while((max<0||sent<max)&&!Stopping()){
             using(var client=new TcpClient())using(var cts=new CancellationTokenSource()){
                 Task receiver=null;
                 try{
                     var connect=client.ConnectAsync(uri.Host,19400);if(await Task.WhenAny(connect,Task.Delay(5000))!=connect)throw new IOException("HyperHDR FlatBuffers connect timeout");await connect;client.NoDelay=true;LowLatencySocket(19400);
                     var stream=client.GetStream();using(var timeout=new CancellationTokenSource(5000)){await FlatSend(stream,FlatImage.Register(99,"HyperTizen "+hdrProfile.ToUpperInvariant()),timeout.Token);await FlatReply(stream,timeout.Token);}
                     connectionDown=false;connected=true;lastResponse="NV12 registration accepted";Interlocked.Exchange(ref lastAckTicks,DateTime.UtcNow.Ticks);receiver=ReceiveFlat(stream,cts.Token);Status();
-                    while((max<0||sent<max)&&!File.Exists(StopPath)&&!connectionDown){
+                    while((max<0||sent<max)&&!Stopping()&&!connectionDown){
                         if(!ProfileReady()){StatusThrottled();await Task.Delay(50);continue;}
                         var frame=Volatile.Read(ref targetHdrPacket);
                         if(ReferenceEquals(frame,previous)||frame==null){await Task.Delay(2);continue;}
@@ -103,7 +105,7 @@ class Program
                 }catch(Exception e){transportError=e.Message;}
                 finally{connected=false;cts.Cancel();client.Close();if(receiver!=null)try{await receiver;}catch{}Status();}
             }
-            if(!File.Exists(StopPath)&&(max<0||sent<max)){reconnects++;await Task.Delay(1000);}
+            if(!Stopping()&&(max<0||sent<max)){reconnects++;await Task.Delay(1000);}
         }
     }
     static async Task<int> Main(string[] args)
@@ -138,6 +140,8 @@ class Program
                 File.WriteAllBytes(args[1]+"."+format+".nv12",HyperTizen.YuvPlanes.Nv12(y,uv,w,h,format)[1]);
             }return 0;
         }
+        // hack-my-tizen plugin mode: settings and HyperHDR address come from the server.
+        if(HmtPlugin.Active&&args.Length==0){try{args=new[]{HmtPlugin.Prepare()};}catch(Exception e){Console.WriteLine("HMT_PREPARE_ERROR "+e.Message);return 5;}}
         ThreadPool.SetMinThreads(8,8);try{double fps;if(double.TryParse(File.ReadAllText("/home/owner/share/tmp/sdk_tools/ht-capture-fps.txt").Trim(),out fps)&&fps>=5&&fps<=60)captureFramePeriod=1000/fps;}catch{}
         if(args.Length>0&&args[0]=="png-test"){var data=new byte[12];for(int i=0;i<4;i++)data[i*3]=255;File.WriteAllBytes(args[1],Png.Encode(data,2,2));return 0;}
         Console.WriteLine("HyperTizenRunner PID="+getpid()+" UID="+geteuid()+" LABEL="+File.ReadAllText("/proc/self/attr/current").Trim());
@@ -153,8 +157,9 @@ class Program
                 if(hdrProfile!="pq"&&hdrProfile!="hlg")throw new InvalidDataException("Unknown HDR profile");
                 if(hdrEnabled){using(var manifest=JsonDocument.Parse(File.ReadAllText("/home/owner/share/tmp/sdk_tools/hdr-tables.json"))){if(manifest.RootElement.GetProperty("version").GetInt32()<3)throw new InvalidDataException("Separated HDR tables required");hdrTableSet=manifest.RootElement.GetProperty("raw_sha256").GetString();}}
                 capture.HdrEnabled=hdrEnabled;
+                if(HmtPlugin.Active)HmtPlugin.Start(()=>hdrEnabled,()=>hdrProfile,hdrMonitor,()=>hmtStop=true);
                 byte[] first=null;running=true;Status();
-                while(first==null&&!File.Exists(StopPath))
+                while(first==null&&!Stopping())
                 {
                     try{targetRgb=capture.ReadRgb();lastCaptureMono=Timing.Now;Interlocked.Exchange(ref lastCaptureTicks,DateTime.UtcNow.Ticks);first=Png.Encode(targetRgb,64,36);if(hdrEnabled)targetHdrPacket=HdrPacket();error="";}
                     catch(Exception e){error=e.Message;Status();if(args.Length==0||args[0]=="probe")throw;await Task.Delay(100);}
@@ -171,7 +176,7 @@ class Program
                 using(var direct=new DirectWled())if(direct.Enabled)
                 {
                     transport="wled-udp";connected=true;Status();double nextOutputMs=outputClock.Elapsed.TotalMilliseconds;
-                    while((max<0||sent<max)&&!File.Exists(StopPath))
+                    while((max<0||sent<max)&&!Stopping())
                     {
                         if(DateTime.UtcNow.Ticks-Interlocked.Read(ref lastCaptureTicks)>TimeSpan.TicksPerSecond){StatusThrottled();await Task.Delay(50);continue;}
                         var tick=System.Diagnostics.Stopwatch.StartNew();var target=Volatile.Read(ref targetRgb);var rgb=new byte[target.Length];
@@ -185,7 +190,7 @@ class Program
 
                 if(hdrEnabled){await SendHdr(uri,max);running=false;Status();return accepted>0?0:3;}
                 transport="hyperhdr-png";smoothingMs=0;
-                while((max<0||sent<max)&&!File.Exists(StopPath))
+                while((max<0||sent<max)&&!Stopping())
                 {
                     using(var socket=new ClientWebSocket())using(var cts=new CancellationTokenSource())
                     {
@@ -196,7 +201,7 @@ class Program
                         try{
                             using(var timeout=new CancellationTokenSource(5000))await socket.ConnectAsync(uri,timeout.Token);
                             LowLatencySocket(uri.Port);pending.Clear();Interlocked.Exchange(ref lastAckTicks,DateTime.UtcNow.Ticks);connectFailures=0;connected=true;connectionDown=false;receiver=Receive(socket,cts.Token);Status();
-                            while((max<0||sent<max)&&!File.Exists(StopPath)&&socket.State==WebSocketState.Open&&!connectionDown)
+                            while((max<0||sent<max)&&!Stopping()&&socket.State==WebSocketState.Open&&!connectionDown)
                             {
                                 if(!ProfileReady()){StatusThrottled();await Task.Delay(50);continue;}
                                 if(pending.Count>128)throw new IOException("Image acknowledgements stalled");
@@ -231,7 +236,7 @@ class Program
                         catch(Exception e){transportError=e.ToString();connectFailures++;}
                         finally{connected=false;cts.Cancel();socket.Abort();if(receiver!=null)try{await receiver;}catch{}Status();}
                     }
-                    if((max<0||sent<max)&&!File.Exists(StopPath)){reconnects++;Status();await Task.Delay(1000);}
+                    if((max<0||sent<max)&&!Stopping()){reconnects++;Status();await Task.Delay(1000);}
                 }
                 stopCapture=true;await captureTask;running=false;Status();Console.WriteLine("FINISH sent="+sent+" accepted="+accepted+" reconnects="+reconnects+" error="+error);return accepted>0?0:3;
                 }finally{stopCapture=true;await captureTask;}

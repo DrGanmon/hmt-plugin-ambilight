@@ -1,0 +1,19 @@
+{
+ "id": "ambilight",
+ "name": "Ambilight (HyperHDR)",
+ "version": "1.0.0",
+ "api": 1,
+ "processes": [
+  {"name": "runner", "run": ["dotnet", "bin/HyperTizenRunner.dll"], "restart": "always", "heartbeat": 60}
+ ],
+ "settings": {
+  "hyperhdr_url": {"type": "string", "pattern": "^ws://[0-9.]+:[0-9]+/?$", "default": "", "label": "HyperHDR-Adresse (ws://IP:Port)"},
+  "fps": {"type": "int", "min": 5, "max": 60, "default": 20, "label": "Bilder pro Sekunde"},
+  "capture_mode": {"type": "int", "min": 0, "max": 4, "default": 1, "label": "Aufnahmemodus"},
+  "capture_width": {"type": "int", "min": 64, "max": 960, "default": 960, "label": "Aufnahmebreite"},
+  "capture_height": {"type": "int", "min": 36, "max": 540, "default": 540, "label": "Aufnahmehöhe"},
+  "hdr_automatic": {"type": "bool", "default": true, "label": "HDR automatisch erkennen"},
+  "hdr_enabled": {"type": "bool", "default": false, "label": "HDR-Tabelle (ohne Automatik)"},
+  "hdr_profile": {"type": "enum", "values": ["pq", "hlg"], "default": "pq", "label": "HDR-Profil (ohne Automatik)"}
+ }
+}

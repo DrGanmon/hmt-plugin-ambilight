@@ -74,6 +74,8 @@ sealed class NativeHdrMonitor:IDisposable
     }
     public object Snapshot(){lock(gate)return state.Snapshot();}
     public bool CanUseProfile(string profile){lock(gate)return state.CanUseProfile(profile);}
+    // For the plugin's automatic HDR selection: the stabilised state and the time of its last sample.
+    public (bool? confirmed,bool available,bool formatAvailable,string format,DateTime sample) Current(){lock(gate)return (state.Confirmed,state.Available,state.FormatAvailable,state.ConfirmedFormat,state.SampleUtc);}
     // A platform IPC call must never hold up capture shutdown; its worker is a
     // background thread. Cancellation is observed as soon as the read returns.
     public void Dispose(){cancel.Cancel();}
