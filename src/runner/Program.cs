@@ -24,7 +24,7 @@ class Program
     static bool tcpNoDelay;static double ackMs;static long lastAckTicks;
     static readonly System.Collections.Concurrent.ConcurrentDictionary<long,long> pending=new System.Collections.Concurrent.ConcurrentDictionary<long,long>();
     static void LowLatencySocket(int port){tcpNoDelay=false;foreach(var path in Directory.GetFiles("/proc/self/fd")){int fd;if(!int.TryParse(Path.GetFileName(path),out fd))continue;var address=new byte[128];uint length=128;if(getpeername(fd,address,ref length)==0&&(address[0]==2||address[0]==10)&&((address[2]<<8)|address[3])==port){int on=1;networkFd=fd;tcpNoDelay=setsockopt(fd,6,1,ref on,4)==0;QuickAck();}}}
-    static long sent,accepted,changedFrames;static byte[] previousRgb;static bool rawRejected;static double captureMs,encodeMs,smoothingMs=25;static int reconnects;static string lastResponse="",error="",transportError="";static bool running,connected,connectionDown;
+    static long sent,accepted,changedFrames;static byte[] previousRgb;static double captureMs,encodeMs,smoothingMs=25;static int reconnects;static string lastResponse="",error="",transportError="";static bool running,connected,connectionDown;
     static string transport="hyperhdr-websocket";static long udpDropped;
     static readonly Timing captureIntervals=new Timing(),captureDurations=new Timing(),outputIntervals=new Timing(),udpDurations=new Timing(),sourceAges=new Timing();
     static long captureErrors;static double lastCaptureMono;
@@ -70,7 +70,6 @@ class Program
                 string response=Encoding.UTF8.GetString(buffer,0,r.Count);lastResponse=response.Length>512?response.Substring(0,512):response;
                 if(response.Contains("\"success\":true")||response.Contains("\"success\": true")){Interlocked.Increment(ref accepted);Interlocked.Exchange(ref lastAckTicks,DateTime.UtcNow.Ticks);
                     long id,ticks;if(TryTan(response,out id)&&pending.TryRemove(id,out ticks))ackMs=(DateTime.UtcNow.Ticks-ticks)/(double)TimeSpan.TicksPerMillisecond;}
-                else if(response.Contains("\"command\":\"image\"")&&!Volatile.Read(ref rawRejected)){Volatile.Write(ref rawRejected,true);Console.WriteLine("RAW_IMAGE_REJECTED "+lastResponse);}
                 if(response.Contains("\"error\""))error=lastResponse;
             }
         }catch(Exception e){if(!token.IsCancellationRequested)transportError=e.ToString();}
@@ -128,7 +127,7 @@ class Program
             Console.WriteLine("PASS native HDR state and format stabilization, PQ/HLG transition, unknown enum, independent getter failure, SDR fallback and recovery");return 0;
         }
         // Host check: the in-place LED conversion must equal YuvPlanes.Rgb on the same planes.
-        if(args.Length>0&&args[0]=="rgb-test"){var random=new Random(5);foreach(var (w,h) in new[]{(960,540),(640,360),(96,54)}){var l=new byte[w*h];var c=new byte[w*h/2];random.NextBytes(l);random.NextBytes(c);byte[] a=HyperTizen.YuvPlanes.Rgb(l,c,w,h,0),b;unsafe{fixed(byte* lp=l,cp=c)b=PpiFrame.Rgb(lp,cp,w,h,0);}if(!System.Linq.Enumerable.SequenceEqual(a,b)){Console.WriteLine("FAIL rgb "+w+"x"+h);return 1;}}long tan;if(!TryTan("{\"command\":\"image\",\"success\":true,\"tan\": 42}",out tan)||tan!=42||TryTan("{\"success\":true}",out tan)){Console.WriteLine("FAIL tan");return 1;}Console.WriteLine("PASS in-place LED conversion equals YuvPlanes.Rgb; reply tan without JSON parser");return 0;}
+        if(args.Length>0&&args[0]=="rgb-test"){var random=new Random(5);foreach(var (w,h) in new[]{(960,540),(640,360),(96,54)}){var l=new byte[w*h];var c=new byte[w*h/2];random.NextBytes(l);random.NextBytes(c);byte[] a=HyperTizen.YuvPlanes.Rgb(l,c,w,h,0),b;unsafe{fixed(byte* lp=l,cp=c)b=PpiFrame.Rgb(lp,cp,w,h,0);}if(!System.Linq.Enumerable.SequenceEqual(a,b)){Console.WriteLine("FAIL rgb "+w+"x"+h);return 1;}}if(args.Length>1){var image=new byte[64*36*3];random.NextBytes(image);File.WriteAllBytes(args[1]+".rgb",image);File.WriteAllBytes(args[1]+".png",Png.Encode(image,64,36));}long tan;if(!TryTan("{\"command\":\"image\",\"success\":true,\"tan\": 42}",out tan)||tan!=42||TryTan("{\"success\":true}",out tan)){Console.WriteLine("FAIL tan");return 1;}Console.WriteLine("PASS in-place LED conversion equals YuvPlanes.Rgb; reply tan without JSON parser");return 0;}
         if(args.Length>0&&args[0]=="flat-test"){var y=new byte[128*72];var uv=new byte[y.Length/2];for(int i=0;i<y.Length;i++)y[i]=64;for(int i=0;i<uv.Length;i++)uv[i]=128;File.WriteAllBytes(args[1]+".register",FlatImage.Register(201,"HyperTizen-test"));File.WriteAllBytes(args[1]+".nv12",FlatImage.Nv12(y,uv,128,72));File.WriteAllBytes(args[1]+".pq",FlatImage.PackedYuv(y,uv,128,72));return 0;}
         if(args.Length>0&&args[0]=="yuv-test"){
             const int w=128,h=72;var y=new byte[w*h];for(int i=0;i<y.Length;i++)y[i]=100;
@@ -185,7 +184,7 @@ class Program
                 }
 
                 if(hdrEnabled){await SendHdr(uri,max);running=false;Status();return accepted>0?0:3;}
-                transport=Volatile.Read(ref rawRejected)?"hyperhdr-png":"hyperhdr-raw";smoothingMs=0;
+                transport="hyperhdr-png";smoothingMs=0;
                 while((max<0||sent<max)&&!File.Exists(StopPath))
                 {
                     using(var socket=new ClientWebSocket())using(var cts=new CancellationTokenSource())
@@ -208,14 +207,13 @@ class Program
                                 long sequence0=Interlocked.Read(ref captureSequence);
                                 if(sequence0==lastSentSequence){double keepalive=500-(outputClock.Elapsed.TotalMilliseconds-lastSendMs);if(keepalive>0){await frameReady.WaitAsync((int)Math.Ceiling(keepalive));continue;}}
                                 var frameClock=System.Diagnostics.Stopwatch.StartNew();
-                                // Raw 64x36 RGB in the JSON image command (no PNG encoding); if HyperHDR rejects it, PNG is used again.
+                                // HyperHDR's JSON API only accepts encoded images ("Unsupported image type" for raw RGB), hence PNG.
                                 string imagedata;
                                 try{
                                     var rgb=Volatile.Read(ref targetRgb);var encodeClock=System.Diagnostics.Stopwatch.StartNew();
                                     bool changed=previousRgb==null||!rgb.AsSpan().SequenceEqual(previousRgb);
                                     if(changed)changedFrames++;previousRgb=rgb;captureFailures=0;
-                                    if(Volatile.Read(ref rawRejected)){if(transport!="hyperhdr-png")transport="hyperhdr-png";imagedata="\",\"format\":\"auto\",\"imagedata\":\""+Convert.ToBase64String(Png.Encode(rgb,64,36));}
-                                    else imagedata="\",\"imagewidth\":64,\"imageheight\":36,\"imagedata\":\""+Convert.ToBase64String(rgb);
+                                    imagedata="\",\"format\":\"auto\",\"imagedata\":\""+Convert.ToBase64String(Png.Encode(rgb,64,36));
                                     encodeMs=encodeClock.Elapsed.TotalMilliseconds;
                                 }
                                 catch(Exception e){error=e.Message;Status();captureFailures++;await Task.Delay(100);continue;}
