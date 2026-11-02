@@ -6,7 +6,7 @@ Requires numpy and libzstd. No credentials or device-specific addresses are embe
 """
 import argparse,ctypes,ctypes.util,hashlib,json,pathlib
 import numpy as np
-ROOT=pathlib.Path(__file__).resolve().parents[1]
+import sys as _sys;_sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]/'sdk/tools'));from common import ROOT,LOCAL
 def linear_hlg(value):
  v=np.maximum(value,0);return np.where(v<=.5,v*v/3,(np.exp((np.minimum(v,2)-.55991073)/.17883277)+.28466892)/12)*1000
 
@@ -44,6 +44,6 @@ def compress_lut(raw,directory,meta):
  (directory/'profile.json').write_text(json.dumps(meta,indent=2)+'\n');print(json.dumps(meta,indent=2))
 
 if __name__=='__main__':
- p=argparse.ArgumentParser();p.add_argument('--output',type=pathlib.Path,default=ROOT/'.local/hdr-lut');p.add_argument('--nits',type=float);p.add_argument('--profile',type=pathlib.Path,default=ROOT/'config/hdr-profile.json');a=p.parse_args();profile=json.loads(a.profile.read_text());nits=a.nits or float(profile.get('reference_nits',203))
+ p=argparse.ArgumentParser();p.add_argument('--output',type=pathlib.Path,default=LOCAL/'hdr-lut');p.add_argument('--nits',type=float);p.add_argument('--profile',type=pathlib.Path,default=ROOT/'config/hdr-profile.json');a=p.parse_args();profile=json.loads(a.profile.read_text());nits=a.nits or float(profile.get('reference_nits',203))
  if not 50<=nits<=1000:raise SystemExit('nits must be between 50 and 1000')
  build(a.output,nits,profile)

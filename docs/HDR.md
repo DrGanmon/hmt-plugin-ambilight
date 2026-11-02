@@ -56,7 +56,7 @@ Die LED-Nachverarbeitung bleibt bei Gamma 2,2, Helligkeitsverstärkung 1 und Sä
 
 ## Reproduzieren
 
-Benötigt werden die privaten Einstellungen und Signaturen gemäß README, Python 3 mit NumPy, SciPy, Pillow und websocket-client, FFmpeg/FFprobe mit libx265 und die Systembibliothek libzstd. Die lokalen Zusatzpfade `.local/hdr-python` und `.local/python-libs` werden berücksichtigt. Eine Python-Umgebung mit nativen NumPy-/SciPy-/Pillow-Bibliotheken muss zu deren Python-Version passen.
+Benötigt werden die privaten Einstellungen und Signaturen gemäß README, Python 3 mit NumPy, SciPy, Pillow und websocket-client, FFmpeg/FFprobe mit libx265 und die Systembibliothek libzstd. Die lokalen Zusatzpfade `local/hdr-python` und `local/python-libs` werden berücksichtigt. Eine Python-Umgebung mit nativen NumPy-/SciPy-/Pillow-Bibliotheken muss zu deren Python-Version passen.
 
 ```sh
 python3 tools/hdr_calibration.py generate
@@ -64,30 +64,28 @@ python3 tools/hdr_calibration.py collect
 python3 tools/hdr_calibration.py build
 python3 tests/hdr_separated_test.py
 python3 tools/hyperhdr.py install-hdr
-python3 tools/build.py
-python3 tools/verify_packages.py
-python3 tools/tv.py update
+python3 tools/build.py                       # Plugin-Paket mit den neuen Tabellen
+# Paket auf http://<TV-IP>:8097/hmt installieren (Tab „Kern“)
 python3 tools/hdr_calibration.py validate-live
 python3 tools/hdr_format_probe.py --test-clips
 ```
 
 `collect` und `validate-live` ersetzen die HyperTizen-Oberfläche vorübergehend durch einen signierten AVPlay-Testplayer; der Helper bleibt aktiv. Sie unterbrechen dabei die aktuelle Wiedergabe. Im `finally`-Block wird die normale UI aus `dist/` zurückinstalliert, der Player versucht YouTube zu öffnen, und der kurzzeitige Clip-HTTP-Server beendet sich. Bei hartem Prozessabbruch kann `python3 tools/tv.py update` die normale UI wiederherstellen. Keine zusätzliche öffentliche App oder dauerhafter HTTP-Server ist erforderlich.
 
-Ergebnisse stehen unter `.local/hdr-calibration/`, die kombinierte LUT samt Prüfsummen und Validierung unter `.local/hdr-separated-lut/`. Die Messungen vor einem neuen `collect` bei Bedarf privat kopieren. `generate` verwendet vorhandene Clips wieder; nach Änderungen am Generator die betroffenen Clips löschen und erneut erzeugen. `validate-live` prüft PQ und HLG anhand der empfangenen Serverbilder; `--test-clips` prüft zusätzlich den automatischen SDR-Bypass. Die aktiven Tabellen werden durch `hdr-tables.json` an das signierte Helper-Paket gebunden. Installation und Paketprüfung prüfen Hashes und Abschnittsbelegung.
+Ergebnisse stehen unter `local/hdr-calibration/`, die kombinierte LUT samt Prüfsummen und Validierung unter `local/hdr-separated-lut/`. Die Messungen vor einem neuen `collect` bei Bedarf privat kopieren. `generate` verwendet vorhandene Clips wieder; nach Änderungen am Generator die betroffenen Clips löschen und erneut erzeugen. `validate-live` prüft PQ und HLG anhand der empfangenen Serverbilder; `--test-clips` prüft zusätzlich den automatischen SDR-Bypass. Die aktiven Tabellen werden durch `hdr-tables.json` an das signierte Helper-Paket gebunden. Installation und Paketprüfung prüfen Hashes und Abschnittsbelegung.
 
-In `.private/settings.json` setzt `hdr_automatic: true` die Automatik, `hdr_enabled` den manuellen Startwert und `hdr_profile: "pq"` beziehungsweise `"hlg"` dessen Profil. Auf ungeprüften Geräten bleibt die Automatik im öffentlichen Beispiel ausgeschaltet. `install-hdr` sichert die HyperHDR-Konfiguration privat, installiert die LUT über eine authentifizierte API und aktiviert den FlatBuffers-HDR-Eingang. Für die LUT läuft nur während des Downloads ein lokaler HTTP-Server mit zufälligem Pfad.
+In `private/settings.json` setzt `hdr_automatic: true` die Automatik, `hdr_enabled` den manuellen Startwert und `hdr_profile: "pq"` beziehungsweise `"hlg"` dessen Profil. Auf ungeprüften Geräten bleibt die Automatik im öffentlichen Beispiel ausgeschaltet. `install-hdr` sichert die HyperHDR-Konfiguration privat, installiert die LUT über eine authentifizierte API und aktiviert den FlatBuffers-HDR-Eingang. Für die LUT läuft nur während des Downloads ein lokaler HTTP-Server mit zufälligem Pfad.
 
-Für einen ausdrücklich gewählten historischen Rückfall erzeugt `tools/build_hdr_lut.py` weiterhin das alte Foto-Profil unter `.local/hdr-lut/`; `tests/hdr_lut_test.py` prüft nur dieses alte Profil. Installation mit explizitem `--lut-dir` allein ist kein vollständiger Rückfall: Dazu müssen auch die alten, passend signierten TV-Pakete und deren Konfiguration zurückgespielt werden. Vor dieser Umstellung wurden sie privat unter `.private/backups/before-separated-hdr/` gesichert.
+Für einen ausdrücklich gewählten historischen Rückfall erzeugt `tools/build_hdr_lut.py` weiterhin das alte Foto-Profil unter `local/hdr-lut/`; `tests/hdr_lut_test.py` prüft nur dieses alte Profil. Installation mit explizitem `--lut-dir` allein ist kein vollständiger Rückfall: Dazu müssen auch die alten, passend signierten TV-Pakete und deren Konfiguration zurückgespielt werden. Vor dieser Umstellung wurden sie privat unter `private/backups/before-separated-hdr/` gesichert.
 
 ## Diagnose und Prüfungen
 
-`python3 tools/tv.py status` zeigt `activeHdrProfile`, `activeLutSection` (0, 1 oder -1 für SDR), `hdrTableSet` als SHA256, `configuredHdrProfile`, `hdrTablesReady`, `waitingForHdrProfile` und die nativen Werte unter `hdrDetection`. PQ meldet `hyperhdr-pq-yuv444`, HLG `hyperhdr-hlg-nv12`, SDR `hyperhdr-png`. In der Oberfläche stehen erkannter Quellmodus und aktive Tabelle getrennt.
+`python3 tools/tv.py status` (hack-my-tizen-server) zeigt `activeHdrProfile`, `activeLutSection` (0, 1 oder -1 für SDR), `hdrTableSet` als SHA256, `configuredHdrProfile`, `hdrTablesReady`, `waitingForHdrProfile` und die nativen Werte unter `hdrDetection`. PQ meldet `hyperhdr-pq-yuv444`, HLG `hyperhdr-hlg-nv12`, SDR `hyperhdr-png`. In der Oberfläche stehen erkannter Quellmodus und aktive Tabelle getrennt.
 
 ```sh
 make test test-hdr-auto test-flat
 make test-hdr-separated
-python3 tools/verify_packages.py
-python3 tools/git_guard.py --public
+python3 sdk/tools/git_guard.py --public
 ```
 
 Die FlatBuffers-Tests prüfen Registrierung, NV12 und die exakten YUV-Koordinaten im segmentierten RawImage-Paket. Helper-/Runner-Tests prüfen Stabilisierung, PQ↔HLG-Neustarts, SDR-Rückfall, ungültige Daten, manuelle Übersteuerung und erhaltenen Einschaltwunsch. Der Tabellen-Test prüft Abschnittsreihenfolge, Messdatenbindung, beide Hashes, unabhängige Prüffelder und SDR-Endpunkte.

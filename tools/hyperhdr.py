@@ -2,22 +2,23 @@
 import argparse,sys,json,os,time,http.server,threading,socket,secrets,hashlib
 from pathlib import Path
 from urllib.parse import urlparse
-from common import ROOT,settings
+import sys as _sys,pathlib as _pathlib;_sys.path.insert(0,str(_pathlib.Path(__file__).resolve().parents[1]/'sdk/tools'))
+from common import ROOT,settings,PRIVATE,LOCAL
 from hdr_manifest import validate
-sys.path.insert(0,str(ROOT/'.local/python-libs'));import websocket
+sys.path.insert(0,str(LOCAL/'python-libs'));import websocket
 os.umask(0o077)
 def main():
- p=argparse.ArgumentParser();p.add_argument('action',choices=['status','backup','enable-hdr','install-hdr']);p.add_argument('--server');p.add_argument('--lut-dir',type=Path,default=ROOT/'.local/hdr-separated-lut');a=p.parse_args();url=a.server or settings()['hyperhdr_url'];w=websocket.create_connection(url,timeout=8);counter=0
+ p=argparse.ArgumentParser();p.add_argument('action',choices=['status','backup','enable-hdr','install-hdr']);p.add_argument('--server');p.add_argument('--lut-dir',type=Path,default=LOCAL/'hdr-separated-lut');a=p.parse_args();url=a.server or settings()['hyperhdr_url'];w=websocket.create_connection(url,timeout=8);counter=0
  def call(command,**kw):
   nonlocal counter;counter+=1;w.send(json.dumps({'command':command,'tan':counter,**kw}))
   while True:
    r=json.loads(w.recv())
    if r.get('tan')==counter:return r
  try:
-  password=(ROOT/'.private/secrets/hyperhdr-password.txt').read_text().strip();r=call('authorize',subcommand='login',password=password)
+  password=(PRIVATE/'secrets/hyperhdr-password.txt').read_text().strip();r=call('authorize',subcommand='login',password=password)
   if not r.get('success'):raise RuntimeError('HyperHDR-Anmeldung fehlgeschlagen')
   if a.action=='install-hdr':
-   config=call('config',subcommand='getconfig')['info'];backup=ROOT/'.private/backups/hyperhdr'/('before-hdr-lut-'+str(int(time.time()))+'.json');backup.parent.mkdir(parents=True,exist_ok=True);backup.write_text(json.dumps(config,indent=2));backup.chmod(0o600)
+   config=call('config',subcommand='getconfig')['info'];backup=PRIVATE/'backups/hyperhdr'/('before-hdr-lut-'+str(int(time.time()))+'.json');backup.parent.mkdir(parents=True,exist_ok=True);backup.write_text(json.dumps(config,indent=2));backup.chmod(0o600)
    lut=a.lut_dir/'lut_lin_tables.3d.zst'
    if not lut.is_file():raise RuntimeError('Zuerst tools/hdr_calibration.py build ausführen')
    meta=json.loads((a.lut_dir/'profile.json').read_text())
@@ -52,7 +53,7 @@ def main():
   elif a.action=='enable-hdr':
    r=call('config',subcommand='getconfig')
    if not r.get('success'):raise RuntimeError('Konfiguration konnte nicht gelesen werden')
-   config=r['info'];path=ROOT/'.private/backups/hyperhdr'/('before-hdr-'+str(int(time.time()))+'.json');path.parent.mkdir(parents=True,exist_ok=True);path.write_text(json.dumps(config,indent=2));path.chmod(0o600)
+   config=r['info'];path=PRIVATE/'backups/hyperhdr'/('before-hdr-'+str(int(time.time()))+'.json');path.parent.mkdir(parents=True,exist_ok=True);path.write_text(json.dumps(config,indent=2));path.chmod(0o600)
    config['flatbufServer']['enable']=True;config['flatbufServer']['hdrToneMapping']=True
    config['automaticToneMapping']['enable']=False
    r=call('config',subcommand='setconfig',config=config)
@@ -61,7 +62,7 @@ def main():
   elif a.action=='backup':
    r=call('save-db')
    if not r.get('success'):raise RuntimeError('Sicherung fehlgeschlagen')
-   path=ROOT/'.private/backups/hyperhdr'/('backup-'+str(int(time.time()))+'.json');path.parent.mkdir(parents=True,exist_ok=True);path.write_text(json.dumps(r['info'],indent=2));path.chmod(0o600);print('Private Sicherung:',path.relative_to(ROOT))
+   path=PRIVATE/'backups/hyperhdr'/('backup-'+str(int(time.time()))+'.json');path.parent.mkdir(parents=True,exist_ok=True);path.write_text(json.dumps(r['info'],indent=2));path.chmod(0o600);print('Private Sicherung:',path.relative_to(ROOT))
   else:
    r=call('serverinfo')['info'];print(json.dumps({'server':url,'instances':r.get('instance'),'sources':r.get('priorities'),'components':r.get('components')},indent=2))
  finally:w.close()

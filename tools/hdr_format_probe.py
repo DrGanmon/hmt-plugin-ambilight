@@ -5,8 +5,9 @@ The installed service stays active; the normal signed UI is restored in finally.
 """
 import argparse,base64,html,http.server,json,os,secrets,shutil,socket,statistics,struct,subprocess,sys,threading,time,zipfile
 from pathlib import Path
-from common import ROOT,settings,environment,dotnet,run
-from tv import api,upload
+import sys as _sys,pathlib as _pathlib;_sys.path.insert(0,str(_pathlib.Path(__file__).resolve().parents[1]/'sdk/tools'))
+from common import ROOT,settings,environment,dotnet,run,LOCAL,DIST,WORKSPACE
+from tvapi import api,upload
 os.umask(0o077)
 
 def reading():
@@ -20,11 +21,11 @@ def reading():
 
 def sign_player(base,url):
  cfg=settings();stage=base/'player';stage.mkdir(exist_ok=True)
- config=(ROOT/'src/ui/config.xml').read_text().replace('<name>HyperTizen Tizen 6</name>','<name>HyperTizen HDR-Prüfung</name>').replace('<content src="index.html"/>','<tizen:privilege name="http://developer.samsung.com/privilege/avplay"/><content src="index.html"/>')
- (stage/'config.xml').write_text(config);shutil.copy2(ROOT/'src/ui/icon.png',stage/'icon.png');shutil.copy2(ROOT/'src/diagnostics/hdr-player.html',stage/'index.html');(stage/'hdr-test-config.js').write_text('window.HDR_TEST_BASE='+json.dumps(url)+';\n')
- sign=cfg['signing'];env=environment();env.update({'AuthorSigningPassword':(ROOT/sign['author_password_file']).read_text().strip(),'DistributorSigningPassword':(ROOT/sign['ui_distributor_password_file']).read_text().strip()})
- assembly=ROOT/'.local/nuget/tizen.net.sdk/1.1.9/tools/netstandard1.6/Tizen.NET.Build.Tasks.dll';project=base/'sign-player.proj';dest=base/'HyperTizen-Tizen6-UI.wgt';esc=lambda x:html.escape(str(x),quote=True)
- project.write_text('<Project><UsingTask AssemblyFile="'+esc(assembly)+'" TaskName="Tizen.NET.Build.Tasks.Sign"/><Target Name="Sign"><Sign RootDir="'+esc(stage)+'" AuthorFile="'+esc(ROOT/sign['author'])+'" AuthorPassword="$(AuthorSigningPassword)" DistFile="'+esc(ROOT/sign['ui_distributor'])+'" DistPassword="$(DistributorSigningPassword)" OutputSignedTpk="'+esc(dest)+'"/></Target></Project>')
+ config=(ROOT/'src/diagnostics/hdr-player/config.xml').read_text().replace('<name>HyperTizen Tizen 6</name>','<name>HyperTizen HDR-Prüfung</name>').replace('<content src="index.html"/>','<tizen:privilege name="http://developer.samsung.com/privilege/avplay"/><content src="index.html"/>')
+ (stage/'config.xml').write_text(config);shutil.copy2(ROOT/'src/diagnostics/hdr-player/icon.png',stage/'icon.png');shutil.copy2(ROOT/'src/diagnostics/hdr-player/index.html',stage/'index.html');(stage/'hdr-test-config.js').write_text('window.HDR_TEST_BASE='+json.dumps(url)+';\n')
+ sign=cfg['signing'];env=environment();env.update({'AuthorSigningPassword':(WORKSPACE/sign['author_password_file']).read_text().strip(),'DistributorSigningPassword':(WORKSPACE/sign['ui_distributor_password_file']).read_text().strip()})
+ assembly=LOCAL/'nuget/tizen.net.sdk/1.1.9/tools/netstandard1.6/Tizen.NET.Build.Tasks.dll';project=base/'sign-player.proj';dest=base/'HyperTizen-Tizen6-UI.wgt';esc=lambda x:html.escape(str(x),quote=True)
+ project.write_text('<Project><UsingTask AssemblyFile="'+esc(assembly)+'" TaskName="Tizen.NET.Build.Tasks.Sign"/><Target Name="Sign"><Sign RootDir="'+esc(stage)+'" AuthorFile="'+esc(WORKSPACE/sign['author'])+'" AuthorPassword="$(AuthorSigningPassword)" DistFile="'+esc(WORKSPACE/sign['ui_distributor'])+'" DistPassword="$(DistributorSigningPassword)" OutputSignedTpk="'+esc(dest)+'"/></Target></Project>')
  run([dotnet(),'msbuild',project,'-t:Sign'],env,'sign-hdr-format-player.log');return dest
 
 def install_ui(path):
@@ -32,10 +33,10 @@ def install_ui(path):
  if 'install completed' not in api('install-ui-update').get('output',''):raise RuntimeError('UI installation not confirmed')
 
 def test_clips():
- stable=ROOT/'dist/HyperTizen-Tizen6-UI.wgt'
+ stable=DIST/'HyperTizen-Tizen6-UI.wgt'
  with zipfile.ZipFile(stable) as z:
   if 'js/wsClient.js' not in z.namelist():raise RuntimeError('dist does not contain the normal UI; rebuild before testing')
- base=ROOT/'.local/hdr-format-test';base.mkdir(exist_ok=True);clips=base/'clips'
+ base=LOCAL/'hdr-format-test';base.mkdir(exist_ok=True);clips=base/'clips'
  subprocess.run([sys.executable,str(ROOT/'tools/hdr_test_clips.py'),'--output',str(clips)],check=True,capture_output=True)
  route=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);route.connect((settings()['tv_ip'],8097));local=route.getsockname()[0];route.close();prefix='/'+secrets.token_hex(12);control={'clip':'sdr','sequence':1};reports=[]
  class Handler(http.server.BaseHTTPRequestHandler):

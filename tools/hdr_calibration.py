@@ -5,9 +5,10 @@ Collection temporarily uses the signed AVPlay test UI and restores it afterward.
 """
 import argparse,base64,ctypes,ctypes.util,hashlib,http.server,json,os,secrets,socket,statistics,struct,subprocess,sys,threading,time
 from pathlib import Path
-from common import ROOT
-sys.path.insert(0,str(ROOT/'.local/hdr-python'))
-sys.path.append(str(ROOT/'.local/python-libs'))
+import sys as _sys,pathlib as _pathlib;_sys.path.insert(0,str(_pathlib.Path(__file__).resolve().parents[1]/'sdk/tools'))
+from common import ROOT,PRIVATE,LOCAL,DIST
+sys.path.insert(0,str(LOCAL/'hdr-python'))
+sys.path.append(str(LOCAL/'python-libs'))
 import numpy as np
 PEAK=1000.;REFERENCE=203.;N=9
 TO709=np.array([[1.660491,-.587641,-.072850],[-.124550,1.132900,-.008349],[-.018151,-.100579,1.118730]])
@@ -59,8 +60,8 @@ def generate(base):
 
 def collect(base,formats=("pq","hlg"),validate_only=False):
  from hdr_format_probe import sign_player,install_ui
- from tv import api
- stable=ROOT/'dist/HyperTizen-Tizen6-UI.wgt';assert stable.is_file();items=[r for r in generate(base) if r['format'] in formats and (r['validation'] or not validate_only)];control={'clip':items[0]['name'],'sequence':1};reports=[]
+ from tvapi import api
+ stable=DIST/'HyperTizen-Tizen6-UI.wgt';assert stable.is_file();items=[r for r in generate(base) if r['format'] in formats and (r['validation'] or not validate_only)];control={'clip':items[0]['name'],'sequence':1};reports=[]
  from common import settings
  route=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);route.connect((settings()['tv_ip'],8097));ip=route.getsockname()[0];route.close();prefix='/'+secrets.token_hex(12)
  allowed={i['name']+'.mp4' for i in items}
@@ -116,7 +117,7 @@ def collect(base,formats=("pq","hlg"),validate_only=False):
       if isinstance(response,str):
        r=json.loads(response)
        if r.get('tan')==counter:return r
-    assert call('authorize',subcommand='login',password=(ROOT/'.private/secrets/hyperhdr-password.txt').read_text().strip())['success']
+    assert call('authorize',subcommand='login',password=(PRIVATE/'secrets/hyperhdr-password.txt').read_text().strip())['success']
     call('ledcolors',subcommand='imagestream-start');images=[]
     while len(images)<6:
      r=ws.recv()
@@ -127,7 +128,7 @@ def collect(base,formats=("pq","hlg"),validate_only=False):
       x=int((col+.5)*im.width/item['cols']);y=int((row+.5)*im.height/item['rows']);pix=[im.getpixel((x+dx,y+dy)) for dx in (-1,0,1) for dy in (-1,0,1)];actual.append(np.median(pix,axis=0))
     status=api('capture/status');section=0 if item['format']=='pq' else 1;assert status['activeHdrProfile']==item['format'] and status['activeLutSection']==section,status
     predicted=[]
-    with (ROOT/'.local/hdr-separated-lut/lut_lin_tables.3d').open('rb') as source:
+    with (LOCAL/'hdr-separated-lut/lut_lin_tables.3d').open('rb') as source:
      lut=mmap.mmap(source.fileno(),0,access=mmap.ACCESS_READ)
      for Y,U,V in samples:
       at=(section*256**3+Y+(U<<8)+(V<<16))*3;predicted.append(list(lut[at:at+3]))
@@ -173,7 +174,7 @@ def build(base,out):
  compress_lut(raw,out,meta)
 
 if __name__=='__main__':
- p=argparse.ArgumentParser(description=__doc__);p.add_argument('action',choices=['generate','collect','build','validate-live']);p.add_argument('--base',type=Path,default=ROOT/'.local/hdr-calibration');p.add_argument('--formats',nargs='+',choices=['pq','hlg'],default=['pq','hlg']);p.add_argument('--output',type=Path,default=ROOT/'.local/hdr-separated-lut');a=p.parse_args();a.base.mkdir(parents=True,exist_ok=True)
+ p=argparse.ArgumentParser(description=__doc__);p.add_argument('action',choices=['generate','collect','build','validate-live']);p.add_argument('--base',type=Path,default=LOCAL/'hdr-calibration');p.add_argument('--formats',nargs='+',choices=['pq','hlg'],default=['pq','hlg']);p.add_argument('--output',type=Path,default=LOCAL/'hdr-separated-lut');a=p.parse_args();a.base.mkdir(parents=True,exist_ok=True)
  if a.action=='generate':generate(a.base)
  elif a.action in ('collect','validate-live'):collect(a.base,a.formats,a.action=='validate-live')
  else:build(a.base,a.output)

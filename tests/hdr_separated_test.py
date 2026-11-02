@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Verify actual measured v3 tables, held-out samples and signed-helper binding."""
 import copy,hashlib,json,mmap,pathlib,sys
-ROOT=pathlib.Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT/'tools'))
+import sys as _sys;_sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]/'sdk/tools'));from common import ROOT,LOCAL;sys.path.insert(0,str(ROOT/'tools'))
 from hdr_manifest import validate
-folder=ROOT/'.local/hdr-separated-lut';meta=validate(json.loads((folder/'profile.json').read_text()));raw=folder/'lut_lin_tables.3d';datafile=ROOT/'.local/hdr-calibration/measurements.json'
+folder=LOCAL/'hdr-separated-lut';meta=validate(json.loads((folder/'profile.json').read_text()));raw=folder/'lut_lin_tables.3d';datafile=LOCAL/'hdr-calibration/measurements.json'
 assert raw.stat().st_size==meta['raw_bytes']
 assert hashlib.sha256(raw.read_bytes()).hexdigest()==meta['raw_sha256']
 assert hashlib.sha256((folder/'lut_lin_tables.3d.zst').read_bytes()).hexdigest()==meta['compressed_sha256']

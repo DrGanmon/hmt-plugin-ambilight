@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check emitted LUT against scalar reference values, including signed gamut cases."""
 import hashlib,json,math,pathlib,random
-ROOT=pathlib.Path(__file__).resolve().parents[1];folder=ROOT/'.local/hdr-lut';meta=json.loads((folder/'profile.json').read_text());profile=json.loads((ROOT/'config/hdr-profile.json').read_text());N=256**3*3
+import sys as _sys;_sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]/'sdk/tools'));from common import ROOT,LOCAL;folder=LOCAL/'hdr-lut';meta=json.loads((folder/'profile.json').read_text());profile=json.loads((ROOT/'config/hdr-profile.json').read_text());N=256**3*3
 assert (folder/'lut_lin_tables.3d').stat().st_size==N*3
 assert hashlib.sha256((folder/'lut_lin_tables.3d.zst').read_bytes()).hexdigest()==meta['compressed_sha256']
 def hlg(v):

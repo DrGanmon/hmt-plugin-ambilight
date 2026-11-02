@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Validate the actual C# wire output. Optional live parser check at idle priority 201."""
 import argparse,os,pathlib,socket,struct,subprocess,tempfile
-ROOT=pathlib.Path(__file__).resolve().parents[1]
+import sys as _sys;_sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]/'sdk/tools'));from common import ROOT,LOCAL
 def table(b,p):
  vt=p-struct.unpack_from('<i',b,p)[0];size=struct.unpack_from('<H',b,vt)[0]
  def field(slot):
@@ -19,7 +19,7 @@ def exact(s,n):
 p=argparse.ArgumentParser();p.add_argument('--server');args=p.parse_args()
 with tempfile.TemporaryDirectory() as tmp:
  base=pathlib.Path(tmp)/'frame'
- subprocess.run([str(ROOT/'.local/toolchain/dotnet/dotnet'),str(ROOT/'.local/build/runner/HyperTizenRunner.dll'),'flat-test',str(base)],env={**os.environ,'DOTNET_ROLL_FORWARD':'Major'},check=True,capture_output=True)
+ subprocess.run([str(LOCAL/'toolchain/dotnet/dotnet'),str(LOCAL/'build/runner/HyperTizenRunner.dll'),'flat-test',str(base)],env={**os.environ,'DOTNET_ROLL_FORWARD':'Major'},check=True,capture_output=True)
  packets=[base.with_suffix('.'+suffix).read_bytes() for suffix in ('register','nv12','pq')]
  for data,kind in zip(packets,(4,2)):
   root=table(data,struct.unpack_from('<I',data)[0]);assert data[root(0)]==kind
