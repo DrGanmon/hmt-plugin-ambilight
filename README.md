@@ -25,20 +25,40 @@ dort). Es nimmt das TV-Bild auf und schickt es an HyperHDR, das daraus die LEDs 
 | `docs/HDR.md` | HDR-Messung, Tabellen, Validierung |
 | `sdk/` | Submodul **hmt-sdk** (Plugin-Client, Bau- und Signierwerkzeuge, Commit-Schutz) |
 
-## Bauen und testen
+## Abhängigkeiten
 
-Voraussetzung ist der hack-my-tizen-Arbeitsordner mit `private/`, `local/` und `dist/` (README von hmt-sdk).
+- **hmt-sdk** als Submodul `sdk/` (Plugin-Client, Bau- und Signierwerkzeuge).
+- **Zur Laufzeit:** hack-my-tizen-server (API 1) auf dem TV und ein HyperHDR-Server im Netz (`hyperhdr_url`).
+  Weitere Plugins braucht es nicht.
+
+## Voraussetzungen zum Bauen
+
+- Linux x64, **Python 3** mit `cryptography`, **Node.js** (Paketprüfung).
+- **.NET SDK** (getestet 8.0.427) unter `local/toolchain/dotnet/` oder im PATH, NuGet-Cache unter `local/nuget/` mit den
+  .NET-3.1-Referenzpaketen; der Bau läuft offline (`sdk/config/NuGet.offline.config`).
+- **Arbeitsordner** mit `private/`, `local/` und `dist/` (README von hmt-sdk).
+- **Plugin-Signierschlüssel** `private/signing/plugin-signing.pem`, einmalig mit
+  `python3 sdk/tools/build_plugin.py --init-key` angelegt. Der Server muss mit dem passenden öffentlichen Schlüssel
+  gebaut sein, sonst lehnt er das Paket ab.
+- Für die Paketprüfung beim Bau: `hack-my-tizen-server` im Arbeitsordner daneben (sonst `SKIP verify`).
+- **Nur für die HDR-Kalibrierung** (`docs/HDR.md`), nicht für den normalen Bau: NumPy, SciPy, Pillow,
+  websocket-client, FFmpeg/FFprobe mit libx265, libzstd. Für den Testplayer zusätzlich die Tizen-Signaturdateien
+  und `tv_ip` aus `private/settings.json`.
+
+## Bauen und testen
 
 ```sh
 git submodule update --init
 python3 sdk/tools/git_guard.py --install   # Commit-Schutz
-make build    # local/plugins/ambilight-<version>.hmtp, geprüft mit dem Paket-Parser des Servers
+make build    # local/plugins/ambilight-<version>.hmtp (mit HDR-Tabellen, falls local/hdr-separated-lut/ sie enthält)
 make test     # C#-Tests nutzen den gebauten Runner
 ```
 
 Installiert wird das Paket auf `http://<TV-IP>:8097/hmt` (Tab „Kern“ → Plugin installieren). Alle Eingriffe am TV
 nur nach den Regeln in `AGENTS.md`.
 
-## Herkunft
+## Herkunft und Lizenzen Dritter
 
-Der Runner stammt aus HyperTizen (<https://github.com/reisxd/HyperTizen>, GPL-3.0, `LICENSE`).
+- **HyperTizen** (<https://github.com/reisxd/HyperTizen>, GPL-3.0): Der Runner ist daraus weiterentwickelt.
+- **q80a-debloat** (<https://github.com/rpf16rj/q80a-debloat>): Referenz für das PPI-Speicherlayout. Das Repository
+  nennt keine Lizenz; nach der bisherigen Projektdoku diente es nur als Layout-Referenz.
