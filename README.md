@@ -62,3 +62,8 @@ nur nach den Regeln in `AGENTS.md`.
 - **HyperTizen** (<https://github.com/reisxd/HyperTizen>, GPL-3.0): Der Runner ist daraus weiterentwickelt.
 - **q80a-debloat** (<https://github.com/rpf16rj/q80a-debloat>): Referenz für das PPI-Speicherlayout. Das Repository
   nennt keine Lizenz; nach der bisherigen Projektdoku diente es nur als Layout-Referenz.
+
+## Lizenz
+
+**GPL-3.0** (`LICENSE`), weil der Runner aus HyperTizen (GPL-3.0) weiterentwickelt ist. Das eingebundene hmt-sdk
+steht unter MIT. Das Plugin-Paket enthält beide Lizenztexte (`LICENSE`, `LICENSE-hmt-sdk`).
